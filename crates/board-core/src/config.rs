@@ -131,7 +131,7 @@ pub struct CodexConfig {
 
 impl CodexConfig {
     fn is_default(&self) -> bool {
-        self.env.is_empty()
+        self == &Self::default()
     }
 }
 

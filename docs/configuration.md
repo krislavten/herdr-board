@@ -49,7 +49,15 @@ levels. If the cache is missing or malformed, model entry remains free-form and 
 ladder remains available. Cache-only levels the board protocol does not support, such as `ultra`,
 are omitted.
 
-`[codex.env]` adds environment variables to newly dispatched Codex runs. Like `[claude.env]`,
+The permission selector mirrors Codex's three presets and stores stable ids:
+
+- **Ask for approval** (`ask-for-approval`) — `--sandbox workspace-write --ask-for-approval on-request`.
+- **Approve for me** (`approve-for-me`) — `--approve-for-me`, which uses Codex's automatic reviewer
+  within its workspace-write sandbox and may consume additional model usage.
+- **Full access** (`full-access`) — `--dangerously-bypass-approvals-and-sandbox`; no sandbox or
+  approval prompts, so use only in an externally isolated environment.
+
+`[codex.env]` adds environment variables to newly enqueued Codex runs. Like `[claude.env]`,
 it reserves `BOARD_*` keys for the daemon and passes values through literally. A tool can interpret
 its own templates. For example, `kt` expands `${BOARD_CARD_ID}` when it resolves the caller:
 
@@ -58,14 +66,6 @@ its own templates. For example, `kt` expands `${BOARD_CARD_ID}` when it resolves
 KT_AGENT = "card-${BOARD_CARD_ID}"
 KT_TEAM = "pilot"
 ```
-
-The permission selector mirrors Codex's three presets and stores stable ids:
-
-- **Ask for approval** (`ask-for-approval`) — `--sandbox workspace-write --ask-for-approval on-request`.
-- **Approve for me** (`approve-for-me`) — `--approve-for-me`, which uses Codex's automatic reviewer
-  within its workspace-write sandbox and may consume additional model usage.
-- **Full access** (`full-access`) — `--dangerously-bypass-approvals-and-sandbox`; no sandbox or
-  approval prompts, so use only in an externally isolated environment.
 
 **Headless `codex exec`** remains separate: the one-shot non-interactive mode is deliberately not
 the built-in. If you want it, configure it as an ordinary unmanaged harness under a **different
