@@ -140,7 +140,7 @@ fn protocol_gate_accepts_exact_supported_contract() {
 
 #[test]
 fn protocol_gate_accepts_every_verified_release() {
-    assert_eq!(SUPPORTED_HERDR_VERSIONS, ["0.9.0", "0.9.1"]);
+    assert_eq!(SUPPORTED_HERDR_VERSIONS, ["0.9.0", "0.9.1", "0.9.5"]);
     for version in SUPPORTED_HERDR_VERSIONS {
         let path = serve_calls(move |req| {
             reply_for(
@@ -208,6 +208,7 @@ fn protocol_gate_rejects_mismatches_with_exact_diagnostics() {
         ("0.7.5", 17),
         ("0.9.0", 20),
         ("0.9.1", 20),
+        ("0.9.5", 20),
         ("0.9.2", 22),
     ] {
         let path = serve_calls(move |req| {

@@ -29,7 +29,7 @@ pub const SUPPORTED_HERDR_VERSION: &str = "0.9.0";
 /// Every Herdr release accepted by the gate. Each entry was verified against
 /// `herdr api schema --json`: 0.9.1 serves protocol 22 and differs from 0.9.0
 /// only by one added method (`pane.link.resolve`) and its result type.
-/// 0.9.5 (2026-11-30, local): protocol 22; vs 0.9.0 removes only the unused
+/// 0.9.5 also uses protocol 22. Compared with 0.9.0, it removes the unused
 /// `pane.graphics.*` methods and adds `pane.clear` / `server.ssh_agent.register`.
 pub const SUPPORTED_HERDR_VERSIONS: &[&str] = &[SUPPORTED_HERDR_VERSION, "0.9.1", "0.9.5"];
 /// The only Herdr socket protocol supported by this client.
