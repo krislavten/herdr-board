@@ -25,10 +25,10 @@ Rule of thumb (mirrors [AGENTS.md](../AGENTS.md)): **never assume a herdr
 command, flag, or JSON shape from memory — verify against `api schema` /
 `--help`, and pin the argv you verified in a test comment.**
 
-## Compatibility gate: Herdr 0.9.0 / socket protocol 22
+## Compatibility gate for socket protocol 22
 
-The supported matrix is exact: **Herdr 0.9.0**, **socket protocol 22**, board protocol
-v1, and SQLite schema v15. `board-herdr` rejects a different Herdr version or
+The board supports **Herdr 0.9.0, 0.9.1, and 0.9.5** on **socket protocol 22**.
+The board uses protocol v1 and SQLite schema v15. `board-herdr` rejects a different Herdr version or
 protocol before the daemon performs workspace discovery, pane placement, an agent
 launch, a configured runner action, or a notification mutation. This is a policy
 gate, not a protocol-negotiation fallback.
@@ -36,7 +36,7 @@ gate, not a protocol-negotiation fallback.
 Use these read-only probes before changing a wire call or debugging a live session:
 
 ```bash
-test "$(herdr --version)" = "herdr 0.9.0"
+case "$(herdr --version)" in "herdr 0.9.0"|"herdr 0.9.1"|"herdr 0.9.5") ;; *) false ;; esac
 herdr api schema --json | python3 -c \
   'import json, sys; s=json.load(sys.stdin); assert s["protocol"] == 22, s'
 herdr api snapshot
