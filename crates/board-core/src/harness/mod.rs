@@ -460,12 +460,13 @@ pub fn build_invocation(
             return Err(HarnessError::PiReservedEnv(key.clone()));
         }
         let mut invocation = managed_pi_invocation(settings, session, minted_uuid, prompt)?;
-        invocation.env = config
-            .pi
-            .env
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
+        invocation.env.extend(
+            config
+                .pi
+                .env
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        );
         return Ok(invocation);
     }
     if harness_name == "claude" {
