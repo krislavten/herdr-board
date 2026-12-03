@@ -124,6 +124,8 @@ pub enum HarnessError {
     ClaudeProviderSettingsMissing(String),
     #[error("[claude.env] key '{0}' is reserved: BOARD_* variables belong to the daemon")]
     ClaudeReservedEnv(String),
+    #[error("[pi.env] key '{0}' is reserved: BOARD_* variables belong to the daemon")]
+    PiReservedEnv(String),
     #[error("[codex.env] key '{0}' is reserved: BOARD_* variables belong to the daemon")]
     CodexReservedEnv(String),
 }
@@ -454,7 +456,17 @@ pub fn build_invocation(
     prompt: &str,
 ) -> Result<HarnessInvocation, HarnessError> {
     if harness_name == "pi" {
-        return managed_pi_invocation(settings, session, minted_uuid, prompt);
+        if let Some(key) = config.pi.env.keys().find(|key| key.starts_with("BOARD_")) {
+            return Err(HarnessError::PiReservedEnv(key.clone()));
+        }
+        let mut invocation = managed_pi_invocation(settings, session, minted_uuid, prompt)?;
+        invocation.env = config
+            .pi
+            .env
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        return Ok(invocation);
     }
     if harness_name == "claude" {
         return managed_claude_invocation(&config.claude, settings, session, minted_uuid, prompt);

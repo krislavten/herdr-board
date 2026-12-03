@@ -87,6 +87,7 @@ with open(path, "w", encoding="utf-8") as target:
         "board_socket": board_socket, "herdr_socket": herdr_socket,
         "model": model, "thinking": thinking, "session_id": session_id,
         "fork_id": fork_id or None, "argv": argv,
+        "kt_agent": os.environ.get("KT_AGENT"), "kt_team": os.environ.get("KT_TEAM"),
         "slow_provider_env": os.environ.get("FAKE_PI_SLOW_PROVIDER"),
         "system_prompt_file": system_file,
         "system_prompt_exists_at_read": True,

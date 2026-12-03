@@ -48,15 +48,17 @@ pub(crate) fn board_env(
     Ok(env)
 }
 
-/// Register before dispatch so a Codex card can use KT on its first turn.
+/// Register before dispatch so a configured Pi or Codex card can use KT on its first turn.
 /// Leave team and store selection to KT, with the same explicit overrides as
 /// the card. A missing or broken optional KT installation must not stop board.
-async fn register_codex_kt(req: &HerdrLaunchPlan) {
-    if req.agent_kind.as_deref() != Some("codex")
-        || !req
-            .env
-            .iter()
-            .any(|(key, value)| key == "KT_AGENT" && !value.is_empty())
+async fn register_configured_kt(req: &HerdrLaunchPlan) {
+    let Some(harness @ ("codex" | "pi")) = req.agent_kind.as_deref() else {
+        return;
+    };
+    if !req
+        .env
+        .iter()
+        .any(|(key, value)| key == "KT_AGENT" && !value.is_empty())
     {
         return;
     }
@@ -94,7 +96,7 @@ async fn register_codex_kt(req: &HerdrLaunchPlan) {
             Ok(())
         });
     if let Err(error) = result {
-        tracing::warn!(%error, "KT registration failed; continuing Codex launch");
+        tracing::warn!(%error, harness, "KT registration failed; continuing agent launch");
     }
 }
 
@@ -353,7 +355,7 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
         }
     }
 
-    register_codex_kt(&req).await;
+    register_configured_kt(&req).await;
     let spawner = d.spawner.clone();
     let req2 = req.clone();
     let spawn_res = tokio::task::spawn_blocking(move || spawner.spawn(&req2)).await;

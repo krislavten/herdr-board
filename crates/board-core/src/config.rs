@@ -116,9 +116,26 @@ pub struct Config {
     /// which keeps the launch identical to a config without the table.
     #[serde(default, skip_serializing_if = "ClaudeConfig::is_default")]
     pub claude: ClaudeConfig,
+    /// Launch options for the built-in `pi` harness (`[pi]`).
+    #[serde(default, skip_serializing_if = "PiConfig::is_default")]
+    pub pi: PiConfig,
     /// Launch options for the built-in `codex` harness (`[codex]`).
     #[serde(default, skip_serializing_if = "CodexConfig::is_default")]
     pub codex: CodexConfig,
+}
+
+/// `[pi]`: how the built-in `pi` harness is launched.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PiConfig {
+    /// Extra environment for Pi runs. The daemon reserves `BOARD_*` keys.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
+impl PiConfig {
+    fn is_default(&self) -> bool {
+        self.env.is_empty()
+    }
 }
 
 /// `[codex]`: how the built-in `codex` harness is launched.
@@ -211,6 +228,7 @@ impl Default for Config {
             agy_bin: None,
             agy_models: None,
             claude: ClaudeConfig::default(),
+            pi: PiConfig::default(),
             codex: CodexConfig::default(),
         }
     }
