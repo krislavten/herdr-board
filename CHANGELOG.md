@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- [#5](https://github.com/krislavten/herdr-board/pull/5) Accept Herdr 0.9.5 on socket protocol 22.
 - [#4](https://github.com/krislavten/herdr-board/pull/4) Managed Pi cards can use their card identity to receive KT messages.
 - [#1](https://github.com/krislavten/herdr-board/pull/1) Configure tool-shell environment variables for Codex cards and register their KT identity at dispatch.
 
