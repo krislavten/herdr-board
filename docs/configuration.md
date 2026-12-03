@@ -40,6 +40,23 @@ the daemon sets on the reopened pane along with `BOARD_RESCUE=1` (the run's argv
 materialized, so there is no placeholder left to substitute). Without it, focusing such a run is
 refused explicitly rather than starting a fresh conversation that would re-run the task.
 
+### KT messaging for built-in Pi cards
+
+Install the [kris-team Pi extension](https://github.com/krislavten/kris-team#pi) in the Pi profile
+used by the board's Herdr panes. Then configure the card identity:
+
+```toml
+[pi.env]
+KT_AGENT = "card-${BOARD_CARD_ID}"
+```
+
+Pi receives values from `[pi.env]` literally. KT expands the card identity from the daemon's
+`BOARD_CARD_ID`. Use `KT_TEAM` and `KT_HOME` there to select a non-default KT team or store.
+Boardd runs `kt whoami --register` before the first prompt with the same identity, team and store.
+Make `kt` available on boardd's PATH or the configured Pi PATH. If registration fails, boardd logs
+a warning and continues the launch. The Pi extension takes over presence, inbox notices and the
+unread count when the interactive session starts.
+
 ### The built-in `codex` vs. headless `codex exec`
 
 `codex` is a **built-in harness** dispatched as a Herdr-managed interactive agent (kind `"codex"`).

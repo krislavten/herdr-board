@@ -43,6 +43,21 @@ fn builtin_registry_is_pi_first() {
 }
 
 #[test]
+fn pi_env_rejects_daemon_owned_keys() {
+    let config = Config::from_toml("[pi.env]\nBOARD_RUN_ID = '7'").unwrap();
+    let error = build_invocation(
+        "pi",
+        &config,
+        &pi_settings(),
+        &SessionPlan::Mint,
+        Some("card-session"),
+        "task",
+    )
+    .unwrap_err();
+    assert_eq!(error, HarnessError::PiReservedEnv("BOARD_RUN_ID".into()));
+}
+
+#[test]
 fn session_planning() {
     // No prior session → mint.
     assert_eq!(plan_session(None, false, false), SessionPlan::Mint);

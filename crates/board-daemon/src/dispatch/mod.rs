@@ -93,6 +93,7 @@ pub(crate) fn map_harness_err(e: HarnessError) -> Error {
         | HarnessError::UnknownClaudeProvider(_)
         | HarnessError::ClaudeProviderSettingsMissing(_)
         | HarnessError::ClaudeReservedEnv(_)
-        | HarnessError::CodexReservedEnv(_)) => Error::BadRequest(e.to_string()),
+        | HarnessError::CodexReservedEnv(_)
+        | HarnessError::PiReservedEnv(_)) => Error::BadRequest(e.to_string()),
     }
 }

@@ -13,7 +13,26 @@ resolved_pi="$(type -P pi)"
 [ "$resolved_pi" = "$E2E_FAKE_PI_BIN_DIR/pi" ] \
   || fail "fake Pi shadowing failed: resolved $resolved_pi"
 
-e2e_boot   # e2e_init + e2e_build + e2e_isolate + e2e_daemon_start (in that order)
+e2e_init
+e2e_build
+e2e_isolate
+mkdir "$E2E_TMP/kt-bin"
+cat > "$E2E_TMP/kt-bin/kt" <<'KT'
+#!/bin/sh
+set -eu
+[ "$*" = 'whoami --register' ]
+printf '%s\n' "$KT_AGENT" "$KT_TEAM" "$BOARD_CARD_ID" "$BOARD_RUN_ID" > "$KT_HOME/kt-registration-$BOARD_RUN_ID"
+KT
+chmod 700 "$E2E_TMP/kt-bin/kt"
+cat >> "$HERDR_BOARD_CONFIG" <<TOML
+
+[pi.env]
+KT_AGENT = "card-\${BOARD_CARD_ID}"
+KT_TEAM = "pi-e2e"
+KT_HOME = "$E2E_TMP"
+PATH = "$E2E_TMP/kt-bin:$E2E_MANAGED_PATH"
+TOML
+e2e_daemon_start
 
 step "HERDR MUTATION: create disposable workspace for built-in Pi"
 e2e_ws_create board-pi-e2e; WS_ID="$E2E_WS"
@@ -72,10 +91,15 @@ PY
 )
 PI_RECORD1="$E2E_TMP/fake-pi-run-$RUN1.json"
 [ -f "$PI_RECORD1" ] || fail "fake Pi did not record argv for run $RUN1"
-python3 - "$PI_RECORD1" "$show1" <<'PY'
+python3 - "$PI_RECORD1" "$show1" "$E2E_TMP/kt-registration-$RUN1" <<'PY'
 import json, os, sys
 x = json.load(open(sys.argv[1], encoding="utf-8"))
 show = json.load(open(sys.argv[2], encoding="utf-8"))
+with open(sys.argv[3], encoding="utf-8") as receipt:
+    assert receipt.read().splitlines() == [
+        "card-${BOARD_CARD_ID}", "pi-e2e", str(x["card_id"]), str(x["run_id"]),
+    ]
+assert x["kt_agent"] == "card-${BOARD_CARD_ID}" and x["kt_team"] == "pi-e2e"
 protocol = """## herdr-board protocol
 You are running a herdr-board card ($BOARD_CARD_ID is preset). When this stage's goal is met you MUST finish with exactly two commands: first `board comment \"<your results, files touched, findings>\"`, then `board done --outcome ok`. If the stage goal was NOT met — something failed or you got lost — use `board done --outcome fail --summary \"<why>\"` instead. Always comment before done. Never use `board move`/`cancel`/`retry` on your own card. Finishing or going idle WITHOUT `board done` leaves the card in `awaiting` for human review — a run is never auto-completed."""
 assert x["argv"][-2:] == ["--append-system-prompt", x["system_prompt_file"]]
