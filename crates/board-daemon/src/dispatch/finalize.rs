@@ -8,7 +8,7 @@ use board_core::protocol::{CardStatus, RunOutcome};
 use board_core::{Error, Result};
 use board_herdr::NotificationSound;
 
-use crate::dispatch::enqueue::prepare_enqueue_values;
+use crate::dispatch::enqueue::prepare_enqueue_values_with_key;
 use crate::dispatch::PreparedEnqueue;
 use crate::state::Daemon;
 
@@ -153,9 +153,20 @@ fn finalize_run_inner(
                         let current_hops = sched.chain_hops.get(&card.id).copied().unwrap_or(0);
                         match decide_auto_hop(current_hops, &dec) {
                             AutoHopDecision::Continue { hop } => {
-                                next_hops = Some(hop);
-                                next =
-                                    Some(prepare_enqueue_values(d, &db, &card, target_id, false)?);
+                                match crate::completion_check::key_for_run(
+                                    &d.config, &db, &card, target_id,
+                                ) {
+                                    Ok(key) => {
+                                        next = Some(prepare_enqueue_values_with_key(
+                                            d, &db, &card, target_id, false, key,
+                                        )?);
+                                        next_hops = Some(hop);
+                                    }
+                                    Err(error) => {
+                                        comments.push(format!("auto-hop suppressed: {error}"));
+                                        final_status = CardStatus::Failed;
+                                    }
+                                }
                             }
                             AutoHopDecision::Stop { message } => {
                                 comments.push(message);

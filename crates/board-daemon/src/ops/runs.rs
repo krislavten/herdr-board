@@ -64,6 +64,12 @@ pub(super) fn run_done(d: &Arc<Daemon>, p: RunDoneParams) -> Result<Value> {
         plan.kill,
         plan.transition,
     )?;
+    if run.outcome != Some(plan.outcome) {
+        return Err(Error::InvalidState(format!(
+            "run {} ended before this completion could be recorded",
+            run.id
+        )));
+    }
     Ok(json!(RunActionResult { run, card }))
 }
 

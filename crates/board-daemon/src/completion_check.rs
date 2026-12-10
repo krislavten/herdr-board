@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use board_core::config::{CompletionCheck, Config};
+use board_core::db::Db;
 use board_core::model::{Card, Run};
 use board_core::{Error, Result};
 
@@ -27,7 +28,26 @@ fn command_config(config: &Config) -> Result<&CompletionCheck> {
 
 /// Capture only a standalone line from the card description, never a comment,
 /// mutable live card field or caller-provided completion argument.
-pub(crate) fn key_for_run(config: &Config, card: &Card, column: i64) -> Result<Option<String>> {
+pub(crate) fn key_for_run(
+    config: &Config,
+    db: &Db,
+    card: &Card,
+    column: i64,
+) -> Result<Option<String>> {
+    // A retry (or re-entry to the same stage) must not weaken a policy that
+    // already governed that card. `list_runs` is sorted by ascending id.
+    let runs = db.list_runs(card.id)?;
+    if let Some(key) = runs
+        .iter()
+        .rev()
+        .filter(|run| run.column_id == column)
+        .find_map(|run| run.launch_spec.as_ref()?.completion_key())
+    {
+        return Ok(Some(key.to_owned()));
+    }
+    if config.completion_check.is_none() {
+        return Ok(None);
+    }
     let mut key = None;
     for line in card.description.lines().map(str::trim) {
         let arg = if let Some(arg) = line.strip_prefix("Completion check:") {

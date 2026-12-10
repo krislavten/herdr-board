@@ -129,6 +129,22 @@ fn run_done_checks_the_dispatched_key_and_exact_run_before_finalizing() {
 }
 
 #[test]
+fn disabled_check_does_not_parse_text_as_a_marker() {
+    let d = test_daemon(Config::default());
+    let card = d
+        .store
+        .lock()
+        .create_card(&CardCreateParams {
+            title: "describe the feature".into(),
+            description: Some("Completion check: <key>".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+    assert_eq!(run.launch_spec.unwrap().completion_key(), None);
+}
+
+#[test]
 fn completion_check_is_opt_in_and_failure_outcome_stays_available() {
     let config =
         Config::from_toml("[completion_check]\nargv = [\"/nonexistent/checker\"]").unwrap();
@@ -175,6 +191,103 @@ fn completion_check_is_opt_in_and_failure_outcome_stays_available() {
     )
     .unwrap();
     assert_eq!(result["run"]["outcome"], "fail");
+    handle_request(
+        &d,
+        "card.update",
+        json!({"id":card,"description":"removed marker"}),
+    )
+    .unwrap();
+    handle_request(&d, "run.retry", json!({"card_id":card})).unwrap();
+    let next = d.store.lock().open_run_for_card(card).unwrap().unwrap();
+    assert_eq!(
+        next.launch_spec.unwrap().completion_key(),
+        Some("pilot/KT-0069")
+    );
+}
+
+#[test]
+fn missing_next_stage_key_does_not_prevent_current_run_from_finishing() {
+    let config =
+        Config::from_toml("[completion_check]\nargv = [\"/bin/true\"]\ncolumns = [2]").unwrap();
+    let d = test_daemon(config);
+    let target = d
+        .store
+        .lock()
+        .create_column(&ColumnCreateParams {
+            name: "Required design review".into(),
+            trigger: Some(Trigger::Auto),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(target.id, 2, "required column in test config must match");
+    let (card, run) = add_run_with_pane(&d, Some("p1"));
+    let source = d.store.lock().require_card(card).unwrap().column_id;
+    handle_request(
+        &d,
+        "column.update",
+        json!({"id":source,"on_fail_column_id":target.id}),
+    )
+    .unwrap();
+    let result = handle_request(
+        &d,
+        "run.done",
+        json!({"card_id":card,"run_id":run,"outcome":"fail"}),
+    )
+    .unwrap();
+    assert_eq!(result["run"]["outcome"], "fail");
+    assert_eq!(result["card"]["status"], "failed");
+    let db = d.store.lock();
+    assert!(db.open_run_for_card(card).unwrap().is_none());
+    assert!(db
+        .list_comments(card)
+        .unwrap()
+        .iter()
+        .any(|c| c.body.contains("auto-hop suppressed")));
+}
+
+#[test]
+fn a_completion_check_cannot_turn_concurrent_cancellation_into_success() {
+    use std::time::{Duration, Instant};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config::from_toml(&format!(r#"[completion_check]
+argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 0.01; done', "{}"]"#, tmp.path().display())).unwrap();
+    let d = test_daemon(config);
+    let card = d
+        .store
+        .lock()
+        .create_card(&CardCreateParams {
+            title: "check races cancellation".into(),
+            description: Some("Completion check: task".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+    d.store
+        .lock()
+        .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+        .unwrap();
+    let notifier = d.clone();
+    let handle = std::thread::spawn(move || {
+        handle_request(
+            &notifier,
+            "run.done",
+            json!({"card_id":card.id,"run_id":run.id,"outcome":"ok"}),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !tmp.path().join("start").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(tmp.path().join("start").exists());
+    handle_request(&d, "run.cancel", json!({"card_id":card.id})).unwrap();
+    std::fs::write(tmp.path().join("release"), "").unwrap();
+    let err = handle.join().unwrap().unwrap_err();
+    assert!(err.to_string().contains("ended before this completion"));
+    assert_eq!(
+        d.store.lock().get_run(run.id).unwrap().outcome,
+        Some(RunOutcome::Cancelled)
+    );
 }
 
 #[test]

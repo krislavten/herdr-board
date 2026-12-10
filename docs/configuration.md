@@ -52,8 +52,10 @@ On dispatch, a standalone `Completion check: <key>` line in the card description
 in. Use `Completion check [42]: <key>` to restrict a marker to a specific column on a
 multi-stage card. A required column cannot dispatch without a key. A key starts with an ASCII
 letter or digit, contains only ASCII letters, digits and `-_./`, and is at most
-128 bytes. Only one key may apply to a stage. The daemon captures it in the run; editing the card
-or adding a comment after dispatch cannot add, change, or remove the running check.
+128 bytes. Only one key may apply to a stage. Without checker configuration, markers do not opt
+new cards in. Once a check is captured, editing the description or retrying/re-entering the same
+column cannot remove or replace it. If an automatic transition cannot prepare the next stage's
+check, the current outcome is recorded and the next run is not enqueued; read the system comment.
 
 For `board done --outcome ok` (including TUI confirmation), the daemon appends
 `<key> --card <id> --run <id>` to the configured command. It executes the absolute executable

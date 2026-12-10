@@ -99,8 +99,19 @@ pub(crate) fn prepare_enqueue_values(
     column_id: i64,
     is_retry: bool,
 ) -> Result<PreparedEnqueue> {
+    let completion_key = crate::completion_check::key_for_run(&d.config, db, card, column_id)?;
+    prepare_enqueue_values_with_key(d, db, card, column_id, is_retry, completion_key)
+}
+
+pub(super) fn prepare_enqueue_values_with_key(
+    d: &Daemon,
+    db: &Db,
+    card: &Card,
+    column_id: i64,
+    is_retry: bool,
+    completion_key: Option<String>,
+) -> Result<PreparedEnqueue> {
     let column = db.require_column(column_id)?;
-    let completion_key = crate::completion_check::key_for_run(&d.config, card, column_id)?;
     let comments = db.list_comments(card.id)?;
     let session_used = matches!(
         decide_resumability(
