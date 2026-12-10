@@ -19,6 +19,8 @@ pub struct ExecutionSpec {
 pub struct RunLaunchSpec {
     version: u32,
     execution: ExecutionSpec,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completion_key: Option<String>,
 }
 
 impl RunLaunchSpec {
@@ -28,7 +30,17 @@ impl RunLaunchSpec {
         Self {
             version: Self::VERSION,
             execution,
+            completion_key: None,
         }
+    }
+
+    pub fn with_completion_key(mut self, key: Option<String>) -> Self {
+        self.completion_key = key;
+        self
+    }
+
+    pub fn completion_key(&self) -> Option<&str> {
+        self.completion_key.as_deref()
     }
 
     pub fn execution(&self) -> &ExecutionSpec {
@@ -45,6 +57,8 @@ impl<'de> Deserialize<'de> for RunLaunchSpec {
         struct DurableSpec {
             version: u32,
             execution: ExecutionSpec,
+            #[serde(default)]
+            completion_key: Option<String>,
         }
 
         let spec = DurableSpec::deserialize(deserializer)?;
@@ -54,6 +68,6 @@ impl<'de> Deserialize<'de> for RunLaunchSpec {
                 spec.version
             )));
         }
-        Ok(Self::v1(spec.execution))
+        Ok(Self::v1(spec.execution).with_completion_key(spec.completion_key))
     }
 }
