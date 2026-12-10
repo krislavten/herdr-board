@@ -61,8 +61,8 @@ For `board done --outcome ok` (including TUI confirmation), the daemon appends
 `<key> --card <id> --run <id>` to the configured command. It executes the absolute executable
 directly, with no shell expansion, under the daemon's environment. The verifier must be a local,
 read-only check, not spawn background processes, and return within three seconds. Exit `0` passes,
-`1` means missing evidence, and any other result means the check failed to run. The run is left
-open on refusal. An example is an approval tracker with an outstanding or already recorded
+`1` means missing evidence, and any other result means the check failed to run. Refusal does not
+close the run. A concurrent move or cancellation is not overwritten by a late passing check. An example is an approval tracker with an outstanding or already recorded
 approval keyed by ticket, card and run. Existing runs without a captured key, failure outcomes and
 cancellation are unchanged. Install the checker first and use an absolute path available to the
 daemon. Removing the checker configuration does not waive a captured check.

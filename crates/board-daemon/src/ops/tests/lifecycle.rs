@@ -246,48 +246,71 @@ fn missing_next_stage_key_does_not_prevent_current_run_from_finishing() {
 }
 
 #[test]
-fn a_completion_check_cannot_turn_concurrent_cancellation_into_success() {
+fn a_completion_check_cannot_override_a_concurrent_cancel_or_move() {
     use std::time::{Duration, Instant};
 
-    let tmp = tempfile::tempdir().unwrap();
-    let config = Config::from_toml(&format!(r#"[completion_check]
+    for move_card in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::from_toml(&format!(r#"[completion_check]
 argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 0.01; done', "{}"]"#, tmp.path().display())).unwrap();
-    let d = test_daemon(config);
-    let card = d
-        .store
-        .lock()
-        .create_card(&CardCreateParams {
-            title: "check races cancellation".into(),
-            description: Some("Completion check: task".into()),
-            ..Default::default()
-        })
-        .unwrap();
-    let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
-    d.store
-        .lock()
-        .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
-        .unwrap();
-    let notifier = d.clone();
-    let handle = std::thread::spawn(move || {
-        handle_request(
-            &notifier,
-            "run.done",
-            json!({"card_id":card.id,"run_id":run.id,"outcome":"ok"}),
-        )
-    });
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while !tmp.path().join("start").exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
+        let d = test_daemon(config);
+        let card = d
+            .store
+            .lock()
+            .create_card(&CardCreateParams {
+                title: "check races cancellation".into(),
+                description: Some("Completion check: task".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+        d.store
+            .lock()
+            .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+            .unwrap();
+        let notifier = d.clone();
+        let handle = std::thread::spawn(move || {
+            handle_request(
+                &notifier,
+                "run.done",
+                json!({"card_id":card.id,"run_id":run.id,"outcome":"ok"}),
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !tmp.path().join("start").exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(tmp.path().join("start").exists());
+        let moved = if move_card {
+            let target = d
+                .store
+                .lock()
+                .create_column(&ColumnCreateParams {
+                    name: "Moved during check".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            handle_request(&d, "card.move", json!({"id":card.id,"column_id":target.id})).unwrap();
+            Some(target.id)
+        } else {
+            handle_request(&d, "run.cancel", json!({"card_id":card.id})).unwrap();
+            None
+        };
+        std::fs::write(tmp.path().join("release"), "").unwrap();
+        let err = handle.join().unwrap().unwrap_err();
+        let db = d.store.lock();
+        if let Some(column) = moved {
+            assert!(err.to_string().contains("moved while run"));
+            assert_eq!(db.require_card(card.id).unwrap().column_id, column);
+            assert_eq!(db.get_run(run.id).unwrap().outcome, None);
+        } else {
+            assert!(err.to_string().contains("ended before this completion"));
+            assert_eq!(
+                db.get_run(run.id).unwrap().outcome,
+                Some(RunOutcome::Cancelled)
+            );
+        }
     }
-    assert!(tmp.path().join("start").exists());
-    handle_request(&d, "run.cancel", json!({"card_id":card.id})).unwrap();
-    std::fs::write(tmp.path().join("release"), "").unwrap();
-    let err = handle.join().unwrap().unwrap_err();
-    assert!(err.to_string().contains("ended before this completion"));
-    assert_eq!(
-        d.store.lock().get_run(run.id).unwrap().outcome,
-        Some(RunOutcome::Cancelled)
-    );
 }
 
 #[test]

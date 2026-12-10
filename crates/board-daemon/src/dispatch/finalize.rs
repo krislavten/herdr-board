@@ -12,6 +12,12 @@ use crate::dispatch::enqueue::prepare_enqueue_values_with_key;
 use crate::dispatch::PreparedEnqueue;
 use crate::state::Daemon;
 
+enum FinalizeGuard {
+    None,
+    Timeout(Instant),
+    CheckedCompletion,
+}
+
 /// Finalize an active (started) run.
 ///
 /// - `summary`: stored on the run as `result_summary`.
@@ -39,7 +45,29 @@ pub(crate) fn finalize_run(
         extra_comment,
         kill,
         transition,
+        FinalizeGuard::None,
+    )?
+    .ok_or_else(|| Error::InvalidState(format!("run {run_id} could not be claimed")))
+}
+
+/// Claim the exact run/column atomically after its unlocked evidence check. A
+/// concurrent operator move or finalization must not be overwritten.
+pub(crate) fn finalize_checked_completion(
+    d: &Arc<Daemon>,
+    run_id: i64,
+    summary: Option<String>,
+    kill: bool,
+    transition: bool,
+) -> Result<(Run, Card)> {
+    finalize_run_inner(
+        d,
+        run_id,
+        RunOutcome::Ok,
+        summary,
         None,
+        kill,
+        transition,
+        FinalizeGuard::CheckedCompletion,
     )?
     .ok_or_else(|| Error::InvalidState(format!("run {run_id} could not be claimed")))
 }
@@ -66,7 +94,7 @@ pub(crate) fn finalize_run_timeout(
         extra_comment,
         kill,
         transition,
-        Some(timeout_at),
+        FinalizeGuard::Timeout(timeout_at),
     )
 }
 
@@ -79,7 +107,7 @@ fn finalize_run_inner(
     extra_comment: Option<String>,
     kill: bool,
     transition: bool,
-    timeout_at: Option<Instant>,
+    guard: FinalizeGuard,
 ) -> Result<Option<(Run, Card)>> {
     // Scheduler -> store is the sole lock order. The complete durable outcome
     // is committed while both locks are held; all external effects follow it.
@@ -88,10 +116,15 @@ fn finalize_run_inner(
         let db = d.store.lock();
         let existing = db.get_run(run_id)?;
         if existing.ended_at.is_some() {
+            if matches!(guard, FinalizeGuard::CheckedCompletion) {
+                return Err(Error::InvalidState(format!(
+                    "run {run_id} ended before this completion could be recorded"
+                )));
+            }
             let card = db.require_card(existing.card_id)?;
             return Ok(Some((existing, card)));
         }
-        if let Some(classified_at) = timeout_at {
+        if let FinalizeGuard::Timeout(classified_at) = guard {
             let active_still_due = sched.active.get(&run_id).is_some_and(|active| {
                 active.card_id == existing.card_id
                     && active
@@ -110,6 +143,13 @@ fn finalize_run_inner(
             .get(&run_id)
             .map(|active| active.started.elapsed().as_secs() as i64);
         let mut card = db.require_card(existing.card_id)?;
+        if matches!(guard, FinalizeGuard::CheckedCompletion) && card.column_id != existing.column_id
+        {
+            return Err(Error::InvalidState(format!(
+                "card {} moved while run {run_id} was open; completion did not change the card",
+                card.id
+            )));
+        }
         let mut comments = Vec::<String>::new();
         if let Some(comment) = extra_comment.as_ref() {
             comments.push(comment.clone());

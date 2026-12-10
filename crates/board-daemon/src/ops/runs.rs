@@ -4,7 +4,7 @@ use board_core::db::FinalizeRun;
 use board_core::engine::{decide_lifecycle, LifecycleAction, LifecycleDecision};
 
 use super::errors::{lifecycle_facts, lifecycle_rejection};
-use crate::dispatch::{enqueue_run, finalize_run};
+use crate::dispatch::{enqueue_run, finalize_checked_completion, finalize_run};
 
 pub(super) fn run_done(d: &Arc<Daemon>, p: RunDoneParams) -> Result<Value> {
     let (run, plan) = {
@@ -52,24 +52,20 @@ pub(super) fn run_done(d: &Arc<Daemon>, p: RunDoneParams) -> Result<Value> {
         .launch_spec
         .as_ref()
         .and_then(|spec| spec.completion_key());
-    if let (RunOutcome::Ok, Some(key)) = (plan.outcome, completion_key) {
+    let (run, card) = if let (RunOutcome::Ok, Some(key)) = (plan.outcome, completion_key) {
         crate::completion_check::verify(&d.config, &run, key)?;
-    }
-    let (run, card) = finalize_run(
-        d,
-        run.id,
-        plan.outcome,
-        p.summary,
-        None,
-        plan.kill,
-        plan.transition,
-    )?;
-    if run.outcome != Some(plan.outcome) {
-        return Err(Error::InvalidState(format!(
-            "run {} ended before this completion could be recorded",
-            run.id
-        )));
-    }
+        finalize_checked_completion(d, run.id, p.summary, plan.kill, plan.transition)?
+    } else {
+        finalize_run(
+            d,
+            run.id,
+            plan.outcome,
+            p.summary,
+            None,
+            plan.kill,
+            plan.transition,
+        )?
+    };
     Ok(json!(RunActionResult { run, card }))
 }
 
