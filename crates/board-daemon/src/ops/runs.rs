@@ -48,6 +48,13 @@ pub(super) fn run_done(d: &Arc<Daemon>, p: RunDoneParams) -> Result<Value> {
         };
         (run, plan)
     };
+    let completion_key = run
+        .launch_spec
+        .as_ref()
+        .and_then(|spec| spec.completion_key());
+    if let (RunOutcome::Ok, Some(key)) = (plan.outcome, completion_key) {
+        crate::completion_check::verify(&d.config, &run, key)?;
+    }
     let (run, card) = finalize_run(
         d,
         run.id,

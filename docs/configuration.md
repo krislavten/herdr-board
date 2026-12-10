@@ -40,6 +40,31 @@ the daemon sets on the reopened pane along with `BOARD_RESCUE=1` (the run's argv
 materialized, so there is no placeholder left to substitute). Without it, focusing such a run is
 refused explicitly rather than starting a fresh conversation that would re-run the task.
 
+### Require external evidence before successful completion
+
+```toml
+[completion_check]
+argv = ["/absolute/path/to/checker"]
+columns = [42]  # optional: require a key on every new run in these columns
+```
+
+On dispatch, a standalone `Completion check: <key>` line in the card description opts the run
+in. Use `Completion check [42]: <key>` to restrict a marker to a specific column on a
+multi-stage card. A required column cannot dispatch without a key. A key starts with an ASCII
+letter or digit, contains only ASCII letters, digits and `-_./`, and is at most
+128 bytes. Only one key may apply to a stage. The daemon captures it in the run; editing the card
+or adding a comment after dispatch cannot add, change, or remove the running check.
+
+For `board done --outcome ok` (including TUI confirmation), the daemon appends
+`<key> --card <id> --run <id>` to the configured command. It executes the absolute executable
+directly, with no shell expansion, under the daemon's environment. The verifier must be a local,
+read-only check, not spawn background processes, and return within three seconds. Exit `0` passes,
+`1` means missing evidence, and any other result means the check failed to run. The run is left
+open on refusal. An example is an approval tracker with an outstanding or already recorded
+approval keyed by ticket, card and run. Existing runs without a captured key, failure outcomes and
+cancellation are unchanged. Install the checker first and use an absolute path available to the
+daemon. Removing the checker configuration does not waive a captured check.
+
 ### The built-in `codex` vs. headless `codex exec`
 
 `codex` is a **built-in harness** dispatched as a Herdr-managed interactive agent (kind `"codex"`).

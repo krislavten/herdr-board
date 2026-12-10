@@ -100,6 +100,7 @@ pub(crate) fn prepare_enqueue_values(
     is_retry: bool,
 ) -> Result<PreparedEnqueue> {
     let column = db.require_column(column_id)?;
+    let completion_key = crate::completion_check::key_for_run(&d.config, card, column_id)?;
     let comments = db.list_comments(card.id)?;
     let session_used = matches!(
         decide_resumability(
@@ -162,13 +163,16 @@ pub(crate) fn prepare_enqueue_values(
         system_prompt: invocation.system_prompt.clone().unwrap_or_else(|| {
             board_core::harness::protocol_system_prompt(settings.system_prompt.as_deref())
         }),
-        launch_spec_json: serde_json::to_string(&RunLaunchSpec::v1(ExecutionSpec {
-            argv: invocation.argv.clone(),
-            env: invocation.env.clone(),
-            agent_kind: invocation.agent_kind.clone(),
-            initial_prompt: invocation.initial_prompt.clone(),
-            system_prompt: invocation.system_prompt.clone(),
-        }))?,
+        launch_spec_json: serde_json::to_string(
+            &RunLaunchSpec::v1(ExecutionSpec {
+                argv: invocation.argv.clone(),
+                env: invocation.env.clone(),
+                agent_kind: invocation.agent_kind.clone(),
+                initial_prompt: invocation.initial_prompt.clone(),
+                system_prompt: invocation.system_prompt.clone(),
+            })
+            .with_completion_key(completion_key),
+        )?,
         session_id,
         session: card.session.clone(),
     })

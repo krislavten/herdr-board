@@ -81,6 +81,103 @@ fn run_done_ok_without_target_column_marks_card_done() {
 }
 
 #[test]
+fn run_done_checks_the_dispatched_key_and_exact_run_before_finalizing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let receipt = tmp.path().join("receipt");
+    let config = Config::from_toml(&format!(
+        r#"[completion_check]
+        argv = ["/bin/sh", "-c", 'test "$1" = pilot/KT-0069 && test "$2" = --card && test "$4" = --run && read -r proof < "$0" && test "$proof" = "$3/$5"', "{}"]"#,
+        receipt.display()
+    )).unwrap();
+    let d = test_daemon(config);
+    let card = d
+        .store
+        .lock()
+        .create_card(&CardCreateParams {
+            title: "draft".into(),
+            description: Some("Completion check: pilot/KT-0069\nReview the draft".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+    d.store
+        .lock()
+        .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+        .unwrap();
+    handle_request(
+        &d,
+        "card.update",
+        json!({"id": card.id, "description": "Edited after dispatch"}),
+    )
+    .unwrap();
+    let done = json!({"card_id": card.id, "run_id":run.id, "outcome":"ok"});
+    std::fs::write(&receipt, format!("{}/{}\n", card.id, run.id + 1)).unwrap();
+    let error = handle_request(&d, "run.done", done.clone()).unwrap_err();
+    assert!(error.to_string().contains("completion check not met"));
+    assert_eq!(
+        d.store
+            .lock()
+            .open_run_for_card(card.id)
+            .unwrap()
+            .unwrap()
+            .id,
+        run.id
+    );
+    std::fs::write(&receipt, format!("{}/{}\n", card.id, run.id)).unwrap();
+    let result = handle_request(&d, "run.done", done).unwrap();
+    assert_eq!(result["run"]["outcome"], "ok");
+}
+
+#[test]
+fn completion_check_is_opt_in_and_failure_outcome_stays_available() {
+    let config =
+        Config::from_toml("[completion_check]\nargv = [\"/nonexistent/checker\"]").unwrap();
+    let d = test_daemon(config);
+    let run_for = |description: &str| {
+        let card = d
+            .store
+            .lock()
+            .create_card(&CardCreateParams {
+                title: "draft".into(),
+                description: Some(description.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+        d.store
+            .lock()
+            .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+            .unwrap();
+        (card.id, run.id)
+    };
+    let (card, run) = run_for("Completion check [9999]: pilot/KT-0069");
+    let result = handle_request(
+        &d,
+        "run.done",
+        json!({"card_id":card,"run_id":run,"outcome":"ok"}),
+    )
+    .unwrap();
+    assert_eq!(result["run"]["outcome"], "ok");
+    let (card, run) = run_for("Completion check: pilot/KT-0069");
+    let error = handle_request(
+        &d,
+        "run.done",
+        json!({"card_id":card,"run_id":run,"outcome":"ok"}),
+    )
+    .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("completion check could not start"));
+    let result = handle_request(
+        &d,
+        "run.done",
+        json!({"card_id":card,"run_id":run,"outcome":"fail"}),
+    )
+    .unwrap();
+    assert_eq!(result["run"]["outcome"], "fail");
+}
+
+#[test]
 fn run_done_accepts_matching_queued_configured_run_before_pane_registration() {
     let mut config = Config::default();
     config.harness.insert(

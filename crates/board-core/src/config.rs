@@ -75,6 +75,9 @@ pub struct Config {
     /// Config-defined harnesses keyed by name (`[harness.NAME]`).
     #[serde(default)]
     pub harness: HashMap<String, HarnessDef>,
+    /// Local verifier opt-in for explicit successful run completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_check: Option<CompletionCheck>,
     /// Pi agent dir to read the live model catalog from (`auth.json` +
     /// `models-store.json`). `None` disables live Pi model discovery → the
     /// `pi` harness reports the static free-form catalog (`models: []`). The
@@ -111,6 +114,16 @@ pub struct Config {
     /// this directly to exercise catalog-up behavior hermetically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agy_models: Option<Vec<crate::capability::ModelInfo>>,
+}
+
+/// The executable is selected only by the daemon operator. Columns listed here
+/// require an explicit check key at dispatch; other columns may opt in per card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompletionCheck {
+    pub argv: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<i64>,
 }
 
 /// A config-defined harness: an argv template plus an optional capability
@@ -150,6 +163,7 @@ impl Default for Config {
             max_concurrent: default_max_concurrent(),
             idle_grace_seconds: default_idle_grace_seconds(),
             harness: HashMap::new(),
+            completion_check: None,
             pi_agent_dir: None,
             codex_home: None,
             opencode_bin: None,
