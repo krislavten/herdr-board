@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- [#6](https://github.com/krislavten/herdr-board/pull/6) Require external evidence before marking a run successful.
+
 ## [0.17.0] - 2026-09-13
 
 ### Added

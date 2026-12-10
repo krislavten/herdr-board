@@ -313,7 +313,10 @@ A card selects a **herdr session** (`session`, `null` = the daemon's default ses
   exception, or otherwise ineligible run returns an error. Error precedence is deliberate: an
   unknown card returns `not found: card <id>` before run lookup; an existing idle card in a manual
   column returns `no active run` with `board move <id> <column>` guidance; and a configured run that
-  is queued without `run_id` returns `queued run for card <id> requires run_id`.
+  is queued without `run_id` returns `queued run for card <id> requires run_id`. An eligible `ok`
+  report for a run with a captured [completion check](configuration.md#require-external-evidence-before-successful-completion)
+  additionally requires a passing verifier. Refusal leaves the open run and column unchanged;
+  the checker receives the resolved run id, not the caller's copied id.
 - `run.cancel {card_id}` → `{run, card}` — kills the pane (herdr `pane.close`), outcome `cancelled`, card status `failed`, no transition.
 - `run.retry {card_id}` → `{run, card}` — re-enqueue in the current column as a fresh run. Claude
   resumes with `--fork-session`; Pi uses `--fork <old-id> --session-id <new-id>` and persists it;
