@@ -33,6 +33,26 @@ fn missing_daemon_config_uses_runtime_defaults() {
 }
 
 #[test]
+fn public_cli_path_must_be_absolute() {
+    let root = RootConfig::from_toml("[daemon]\npublic_cli_path = \"/public/Board Tools/board\"\n")
+        .unwrap();
+    let settings = DaemonSettings::from_root(&root, &env(&[])).unwrap();
+    assert_eq!(
+        settings.public_cli_path,
+        Some(PathBuf::from("/public/Board Tools/board"))
+    );
+
+    for path in ["", "board", "~/bin/board"] {
+        let root =
+            RootConfig::from_toml(&format!("[daemon]\npublic_cli_path = {path:?}\n")).unwrap();
+        assert!(matches!(
+            DaemonSettings::from_root(&root, &env(&[])),
+            Err(Error::Config(message)) if message.contains("public_cli_path")
+        ));
+    }
+}
+
+#[test]
 fn invalid_injected_environment_is_a_config_error() {
     let root = RootConfig::default();
     assert!(matches!(

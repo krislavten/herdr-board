@@ -249,7 +249,12 @@ fn rescue_board_env(
 ) -> Result<()> {
     // The resume spec already carries BOARD_RESCUE + BOARD_RESUME_SESSION_ID.
     // `None` is what withholds `BOARD_RUN_ID` from the shared dispatch helper.
-    let mut injected = crate::dispatch::board_env(run.card_id, None, &d.socket_path)?;
+    let mut injected = crate::dispatch::board_env(
+        run.card_id,
+        None,
+        &d.socket_path,
+        d.settings.public_cli_path.as_deref(),
+    )?;
     injected.push(("BOARD_RESCUED_RUN_ID".to_string(), run.id.to_string()));
     for (key, value) in injected {
         // The persisted spec never sets these, but never shadow it silently.

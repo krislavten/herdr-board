@@ -4,7 +4,7 @@
 //! module only applies the environment overrides, after parsing, so malformed
 //! config cannot be hidden by a second best-effort parse.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use board_core::config::SpawnerKind;
 use board_core::config::{DaemonConfig, RootConfig};
@@ -49,6 +49,8 @@ pub struct DaemonSettings {
     pub local_poll_ms: u64,
     /// Timeout/idle ticker interval (ms). Default 1000.
     pub tick_ms: u64,
+    /// Exact absolute path to inject as `BOARD_BIN`, without resolving aliases.
+    pub public_cli_path: Option<PathBuf>,
 }
 
 impl Default for DaemonSettings {
@@ -58,6 +60,7 @@ impl Default for DaemonSettings {
             timeout_unit_secs: 60,
             local_poll_ms: 2000,
             tick_ms: 1000,
+            public_cli_path: None,
         }
     }
 }
@@ -66,11 +69,21 @@ impl DaemonSettings {
     /// Resolve runtime settings from typed daemon config and injected env.
     /// Environment values have precedence over TOML values.
     pub fn from_config(config: &DaemonConfig, env: &dyn EnvLookup) -> Result<Self> {
+        if config
+            .public_cli_path
+            .as_deref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(Error::Config(
+                "daemon.public_cli_path must be an absolute path".into(),
+            ));
+        }
         let mut settings = Self {
             spawner: config.spawner,
             timeout_unit_secs: config.timeout_unit_secs.max(1),
             local_poll_ms: config.local_poll_ms.max(1),
             tick_ms: config.tick_ms.max(1),
+            public_cli_path: config.public_cli_path.clone(),
         };
 
         if let Some(value) = env.var("BOARD_SPAWNER") {

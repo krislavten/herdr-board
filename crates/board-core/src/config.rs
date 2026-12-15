@@ -50,6 +50,9 @@ pub struct DaemonConfig {
     pub local_poll_ms: u64,
     #[serde(default = "default_tick_ms")]
     pub tick_ms: u64,
+    /// Optional absolute public CLI entrypoint for new and rescued panes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_cli_path: Option<PathBuf>,
 }
 
 impl Default for DaemonConfig {
@@ -59,6 +62,7 @@ impl Default for DaemonConfig {
             timeout_unit_secs: default_timeout_unit_secs(),
             local_poll_ms: default_local_poll_ms(),
             tick_ms: default_tick_ms(),
+            public_cli_path: None,
         }
     }
 }

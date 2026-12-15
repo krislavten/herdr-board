@@ -633,8 +633,12 @@ task_prompt   = <card.description>
 system_prompt = <column.system_prompt, if any>
                 + "\n\n" + <mandatory board protocol trailer>
 
-env = BOARD_CARD_ID=<id>, BOARD_RUN_ID=<id>, BOARD_SOCKET=<path>, BOARD_BIN=<exact board executable>
+env = BOARD_CARD_ID=<id>, BOARD_RUN_ID=<id>, BOARD_SOCKET=<path>, BOARD_BIN=<board CLI path>
 ```
+
+The daemon adds these variables at launch time. `BOARD_BIN` defaults to the running
+executable but follows the configured public path when
+[`daemon.public_cli_path`](configuration.md#configure-the-daemon-and-custom-harnesses) is set.
 
 `runs.prompt_snapshot` stores `task_prompt`; v7 `runs.system_prompt_snapshot` stores the exact
 trailer-inclusive `system_prompt`. Both are enqueue-time values. For managed built-ins, persisted

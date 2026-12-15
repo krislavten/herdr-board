@@ -9,6 +9,8 @@ e2e_init
 e2e_build
 e2e_isolate
 RUNNER="$E2E_TMP/p17-runner.sh"
+PUBLIC="$E2E_TMP/public board"
+EXIT_RECEIPT="$E2E_TMP/public-board-pane-exited"
 cat >"$RUNNER" <<'RUNNER'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -20,36 +22,52 @@ set -euo pipefail
 : "${BOARD_SOCKET:?BOARD_SOCKET required}"
 : "${HERDR_SOCKET_PATH:?HERDR_SOCKET_PATH required}"
 out="$(dirname "$BOARD_SOCKET")/p17-runner-$BOARD_RUN_ID.json"
-python3 - "$out" "$PWD" "$BOARD_CARD_ID" "$BOARD_RUN_ID" "$BOARD_PROMPT" "$BOARD_SYSTEM_PROMPT" "$BOARD_SOCKET" "$HERDR_SOCKET_PATH" "$@" <<'PY'
-import json, os, sys
-path, cwd, card_id, run_id, prompt, system, board_socket, herdr_socket, *argv = sys.argv[1:]
+python3 - "$out" "$PWD" "$BOARD_CARD_ID" "$BOARD_RUN_ID" "$BOARD_PROMPT" "$BOARD_SYSTEM_PROMPT" "$BOARD_SOCKET" "$HERDR_SOCKET_PATH" "$BOARD_BIN" "$@" <<'PY'
+import json, sys
+path, cwd, card_id, run_id, prompt, system, board_socket, herdr_socket, board_bin, *argv = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as f:
     json.dump({"cwd": cwd, "card_id": int(card_id), "run_id": int(run_id),
                "prompt": prompt, "system_prompt": system,
                "herdr_socket": herdr_socket, "board_socket": board_socket,
-               "argv": argv}, f, ensure_ascii=False, indent=2)
+               "board_bin": board_bin, "argv": argv}, f, ensure_ascii=False, indent=2)
 PY
-"$BOARD_BIN" comment "p17 runner: exact startup/env evidence recorded"
-# Agent-originated protocol callback, not a scenario-side infrastructure command.
-"$BOARD_BIN" done --outcome ok
-# Keep the pane alive for the structural checks below. This is deliberately
-# bounded; owned-workspace cleanup normally ends it before the timeout.
-sleep "${P17_RUNNER_HOLD:-60}"
+if [[ "$BOARD_PROMPT" != 'p17 exit fixture'* ]]; then
+  "$BOARD_BIN" comment "p17 runner: exact startup/env evidence recorded"
+  # Agent-originated callback, not a scenario-side infrastructure command.
+  "$BOARD_BIN" done --outcome ok
+fi
+# Keep the pane alive for the structural checks, then let the bridge's own
+# exit callback call the same public CLI. Always bound the wait.
+for ((i=0; i<600; i++)); do
+  [ ! -f "$(dirname "$out")/release-$BOARD_RUN_ID" ] || exit 0
+  sleep 0.1
+done
+exit 1
 RUNNER
 chmod 700 "$RUNNER"
 e2e_script_resource_register configured-runner p17-configured-runner "$RUNNER" \
   || fail "cannot record configured runner digest"
 e2e_defer "e2e_script_remove_owned p17-configured-runner '$RUNNER'"
-# JSON quoting preserves each configured argv element, including the newline.
-python3 - "$HERDR_BOARD_CONFIG" "$RUNNER" "$BOARD_BIN" <<'PY'
-import json, sys
-p, runner, board = sys.argv[1:]
-with open(p, "a", encoding="utf-8") as f:
-    f.write("\n[harness.p17-runner]\n")
-    f.write('efforts = ["low"]\n')
-    f.write("argv = " + json.dumps(["env", "BOARD_BIN=" + board, runner,
-        "literal argument with spaces", "line one\nline two", "{effort}"], ensure_ascii=False) + "\n")
+# Set a transparent CLI entrypoint at the daemon level rather than overriding
+# BOARD_BIN in the runner's argv. The path deliberately contains a space.
+python3 - "$HERDR_BOARD_CONFIG" "$RUNNER" "$BOARD_BIN" "$PUBLIC" "$EXIT_RECEIPT" <<'PY'
+import json, shlex, sys
+from pathlib import Path
+p, runner, board, public, receipt = sys.argv[1:]
+config = Path(p)
+text = config.read_text().replace("[daemon]\n", "[daemon]\npublic_cli_path = " + json.dumps(public) + "\n", 1)
+args = [runner, "literal argument with spaces", "line one\nline two", "{effort}"]
+config.write_text(text + '\n[harness.p17-runner]\nefforts = ["low"]\nargv = ' + json.dumps(args) + "\n")
+Path(public).write_text(
+    '#!/bin/sh\nif [ "$1" = __pane-exited ]; then\n'
+    f'  printf "%s\\n" "$*" >> {shlex.quote(receipt)}\nfi\n'
+    f'exec {shlex.quote(board)} "$@"\n'
+)
 PY
+chmod 700 "$PUBLIC"
+e2e_script_resource_register temp-script p17-public-cli "$PUBLIC" \
+  || fail "cannot record public CLI digest"
+e2e_defer "e2e_script_remove_owned p17-public-cli '$PUBLIC'"
 e2e_daemon_start
 e2e_ws_create p17-runner; WS_ID="$E2E_WS"
 workspace_panes="$(hrpc pane.list "{\"workspace_id\":\"$WS_ID\"}")"
@@ -84,10 +102,11 @@ RECORD="$E2E_TMP/p17-runner-$RUN_ID.json"
 SHOW="$E2E_TMP/p17-runner-show.json"
 "$BOARD_BIN" card show "$CARD_ID" --json >"$SHOW"
 [ -f "$RECORD" ] || fail "temporary runner did not execute (missing $RECORD)"
-python3 - "$RECORD" "$SHOW" "$CARD_ID" "$RUN_ID" "$BOARD_SOCKET" "$HERDR_SOCKET_PATH" "$EXPECTED_PANE_CWD" <<'PY'
+python3 - "$RECORD" "$SHOW" "$CARD_ID" "$RUN_ID" "$BOARD_SOCKET" "$HERDR_SOCKET_PATH" "$EXPECTED_PANE_CWD" "$PUBLIC" <<'PY'
 import json, os, sys
 x=json.load(open(sys.argv[1])); show=json.load(open(sys.argv[2]))
-card, run, board, herdr, cwd = sys.argv[3:]
+card, run, board, herdr, cwd, public = sys.argv[3:]
+assert x["board_bin"] == public
 assert x["card_id"] == int(card) and x["run_id"] == int(run)
 assert x["argv"] == ["literal argument with spaces", "line one\nline two", "low"]
 assert x["prompt"] == show["runs"][-1]["prompt_snapshot"]
@@ -128,4 +147,19 @@ assert sys.argv[2] in pane_ids
 print("  pane.layout contains the exact configured runner pane")
 PY
 
-echo "17-configured-p17-runner: argv/env bridge, bounded-held layout, and explicit done contract passed"
+step "Exit a second configured runner before board done; verify the public CLI callback"
+EXIT_CARD="$("$BOARD_BIN" card new --title 'P17 exit control' --description 'p17 exit fixture' \
+  --harness p17-runner --effort low --space-kind workspace --space-ref "$WS_ID" --json | jget id)"
+e2e_board_herdr_mutate -- move "$EXIT_CARD" "P17 Runner" --json >/dev/null
+for ((i=0; i<100; i++)); do
+  [[ "$(card_field "$EXIT_CARD" card.status)" != running ]] || break
+  sleep 0.1
+done
+[[ "$(card_field "$EXIT_CARD" card.status)" = running ]] || fail "exit control did not start"
+EXIT_RUN="$(card_field "$EXIT_CARD" runs[-1].id)"
+: >"$E2E_TMP/release-$EXIT_RUN"
+[[ "$(wait_ok "$EXIT_CARD" 60)" = fail ]] || fail "exit control did not finalize as fail"
+grep -Fxq -- "__pane-exited --run-id $EXIT_RUN" "$EXIT_RECEIPT" || fail "public CLI missed exit argv"
+[[ "$(card_field "$EXIT_CARD" runs[-1].result_summary)" = 'configured harness exited without calling board done' ]] \
+  || fail "exit control did not finalize through run.pane_exited"
+ok "public CLI received the exact exit argv and native Board finalized the open run"
