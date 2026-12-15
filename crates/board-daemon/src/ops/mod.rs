@@ -109,6 +109,7 @@ routes!(d, params, {
     "comment.history" => comments::comment_history(d, from(params)?),
     "run.done" => runs::run_done(d, from(params)?),
     "run.pane_exited" => runs::run_pane_exited(d, from(params)?),
+    "run.register_managed_pi" => Ok(json!({ "registered": crate::managed_pi::register(d, from(params)?)? })),
     "run.cancel" => runs::run_cancel(d, from(params)?),
     "run.retry" => runs::run_retry(d, from(params)?),
     "run.focus" => runs::run_focus(d, from(params)?),

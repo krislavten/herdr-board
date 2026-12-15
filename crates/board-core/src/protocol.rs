@@ -863,6 +863,14 @@ pub struct RunPaneExitedParams {
     pub run_id: i64,
 }
 
+/// Internal managed Pi startup report. The daemon measures the OS generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisterManagedPiParams {
+    pub run_id: i64,
+    pub pane_id: String,
+    pub pid: u32,
+}
+
 /// `run.cancel` / `run.retry` params.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunCardParams {

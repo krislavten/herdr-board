@@ -147,6 +147,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             position,
         ),
         Cmd::PaneExited { card_id, run_id } => cmd_pane_exited(card_id, run_id, &mut ctx),
+        Cmd::RegisterManagedPi { pid } => commands::run::cmd_register_managed_pi(pid),
     }
 }
 

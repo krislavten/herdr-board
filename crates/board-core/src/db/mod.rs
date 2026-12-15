@@ -6,6 +6,7 @@ mod boards_columns;
 mod cards_comments;
 mod constraints;
 mod migrations;
+mod pi_identity;
 mod projects;
 mod rows;
 mod runs;
@@ -13,6 +14,8 @@ mod runs;
 use std::path::Path;
 
 use rusqlite::Connection;
+
+pub use pi_identity::{ManagedPiIdentity, ManagedPiMismatch};
 
 use crate::model::{Card, Run};
 use crate::protocol::{AwaitingReason, CardStatus, RunOutcome};

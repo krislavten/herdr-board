@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::super::herdr::{
-    handle_event_from_socket, HerdrSocketSupervisor, HerdrWatchConnector, WatchConnector,
-    WatchEventStream, WatchSnapshot, WatchTiming,
+    HerdrSocketSupervisor, HerdrWatchConnector, WatchConnector, WatchEventStream, WatchSnapshot,
+    WatchTiming, handle_event_from_socket,
 };
 use super::active_daemon;
 use crate::spawner::RuntimeHandle;
@@ -166,12 +166,13 @@ fn two_socket_daemon() -> (Arc<Daemon>, i64, i64, i64, i64, PathBuf) {
 /// `socket -> stream` loop. The source socket is passed through to the
 /// handler so duplicate pane ids remain session-scoped.
 fn event_polled_from_socket(d: &Arc<Daemon>, source_socket: &PathBuf, event: HerdrEvent) {
-    assert!(d
-        .watch
-        .lock()
-        .unwrap()
-        .panes_by_socket
-        .contains_key(source_socket));
+    assert!(
+        d.watch
+            .lock()
+            .unwrap()
+            .panes_by_socket
+            .contains_key(source_socket)
+    );
     handle_event_from_socket(d, source_socket, event);
 }
 
@@ -263,7 +264,10 @@ impl WatchConnector for FakeSocketConnector {
             .or_default()
             .pop_front()
         {
-            Some(Some(panes)) => Ok(WatchSnapshot { panes }),
+            Some(Some(panes)) => Ok(WatchSnapshot {
+                panes,
+                ..WatchSnapshot::default()
+            }),
             Some(None) => Err(HerdrError::Disconnected),
             None => Ok(WatchSnapshot {
                 panes: HashMap::from([
@@ -271,6 +275,7 @@ impl WatchConnector for FakeSocketConnector {
                     ("shared-pane".into(), AgentStatus::Working),
                     ("changed-pane".into(), AgentStatus::Working),
                 ]),
+                ..WatchSnapshot::default()
             }),
         }
     }

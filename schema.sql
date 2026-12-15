@@ -175,6 +175,18 @@ CREATE TABLE runs (
   log_path           TEXT
 );
 
+-- A managed Pi report is retained across daemon restart and process exit.
+-- It never changes the run's lifecycle or authorizes acting on the OS process.
+CREATE TABLE managed_pi_identity (
+  run_id         INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  herdr_socket   TEXT NOT NULL,
+  pane_id        TEXT NOT NULL,
+  terminal_id    TEXT NOT NULL,
+  pid            INTEGER NOT NULL CHECK (pid BETWEEN 1 AND 2147483647),
+  generation     TEXT NOT NULL,
+  mismatch       TEXT CHECK (mismatch IN ('gone', 'replaced'))
+);
+
 CREATE INDEX idx_cards_column   ON cards(column_id, position);
 CREATE INDEX idx_comments_card  ON comments(card_id, created_at);
 CREATE INDEX idx_runs_card      ON runs(card_id, started_at);
