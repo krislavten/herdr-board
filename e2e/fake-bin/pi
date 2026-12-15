@@ -67,6 +67,18 @@ if [ "${BOARD_RESCUE:-0}" = "1" ]; then
     || { echo "fake pi: resume id '$BOARD_RESUME_SESSION_ID' != --session-id '$session_id'" >&2; exit 2; }
 fi
 record="$(dirname "$BOARD_SOCKET")/fake-pi-run-$RUN_LABEL$suffix.json"
+identity_trace=""
+if [ "${FAKE_PI_IDENTITY:-0}" = 1 ] && [ -z "$suffix" ]; then
+  [ "${BOARD_MANAGED_PI_V1:-0}" = 1 ] || { echo 'fake pi: managed Pi marker missing' >&2; exit 2; }
+  identity_trace="$(dirname "$BOARD_SOCKET")/fake-pi-identity-$RUN_LABEL.log"
+  # The run cannot be promoted before this fixture reports readiness and
+  # consumes the prompt. Invoke the real CLI as its direct parent.
+  early_rc=0
+  "${BOARD_BIN:?}" __register-managed-pi --pid "$$" >"$identity_trace" 2>&1 || early_rc=$?
+  [ "$early_rc" = 64 ] && grep -Fq 'managed Pi registration unavailable' "$identity_trace" \
+    || { echo "fake pi: unexpected pre-promotion registration rc=$early_rc" >&2; exit 2; }
+  printf 'before_promotion=unavailable pid=%s\n' "$$" >>"$identity_trace"
+fi
 python3 - "$record" "$RUN_LABEL" "$PWD" "$BOARD_CARD_ID" "$BOARD_SOCKET" \
   "$HERDR_SOCKET_PATH" "$model" "$thinking" "$session_id" "$fork_id" \
   "$system_file" "${argv[@]}" <<'PY'
@@ -323,7 +335,22 @@ PY
   [ -z "$trace" ] || printf 'stage: done ok\n' >>"$trace"
 }
 
-if [ "${FAKE_PI_LOOP:-0}" = "1" ]; then
+if [ -n "$identity_trace" ]; then
+  FAKE_MANAGED_KIND=pi python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/managed-terminal-shim.py" "$record"
+  for delay in 0.1 0.5 1 2 4; do
+    sleep "$delay"
+    if "$BOARD_BIN" __register-managed-pi --pid "$$" >>"$identity_trace" 2>&1; then
+      printf 'registered pid=%s\n' "$$" >>"$identity_trace"
+      for ((i=0; i<120; i++)); do
+        if [ -f "${identity_trace}.exit" ]; then exit 0; fi
+        sleep 0.5
+      done
+      exit 2
+    fi
+  done
+  echo 'fake pi: registration retries exhausted' >&2
+  exit 2
+elif [ "${FAKE_PI_LOOP:-0}" = "1" ]; then
   while true; do
     run_one_pi_stage
   done

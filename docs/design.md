@@ -235,7 +235,14 @@ board ids, columns, cards, runs, and comment history are preserved; a crash roll
 and `user_version` stays 13. v15 adds nullable project and board archive timestamps. v16 adds
 `managed_pi_identity` for the durable managed Pi process binding and its optional mismatch marker.
 The v15→v16 upgrade creates the table and advances `user_version` in one transaction without
-rewriting or backfilling existing run rows. A legacy NULL remains a launch-version marker:
+rewriting or backfilling existing run rows. The Pi startup extension retries for a bounded window so
+reporting can succeed after promotion. The daemon verifies the exact socket, pane, terminal and live
+process generation. Authorized
+same-pane reuse can inherit only that still-live binding. Two consecutive matching observations of
+a missing or replaced process add one comment without making a lifecycle decision. See the
+[board protocol](protocol.md) for the process contract.
+
+A legacy NULL remains a launch-version marker:
 pre-v7 built-ins execute their persisted all-in-one argv unchanged, while pre-v7 configured rows retain their
 historical spawn-time current-column reconstruction. `Run` deserialization defaults an omitted field
 to NULL, but serialization always omits `system_prompt_snapshot` and its contents from boardd wire
