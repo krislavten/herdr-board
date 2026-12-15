@@ -27,9 +27,11 @@ protocol version.
   status is taken modulo 256 and `256` would silently read as success — the `--json` envelope still
   carries the exact code the daemon sent. Errors raised by the CLI itself, before or instead of an
   RPC (usage/parse, a declined confirmation, a bad enum value, a column reference that resolves to
-  nothing client-side, a missing `$BOARD_CARD_ID`), are **not** protocol errors: they exit `64`
-  (`EX_USAGE`) and their envelope is `{"code":64,"kind":"cli"}`. `64` is deliberately outside
-  `1..=5`, so a CLI-local failure can no longer be mistaken for the daemon's "not found".
+  nothing client-side, a missing `$BOARD_CARD_ID`), are **not** protocol errors. They normally
+  exit `64` (`EX_USAGE`) with `{"code":64,"kind":"cli"}`. The opt-in TUI reader gate's
+  maintenance contention is the exception: exit `75` (`EX_TEMPFAIL`) with
+  `{"code":75,"kind":"cli"}`, before any daemon connection. Retry after maintenance.
+  Unsafe lock/configuration errors remain `64`; neither CLI-local code is a daemon RPC code.
 - A connection may send `{"id":"...","method":"events.subscribe"}`; boardd replies
   `{"id":"...","result":{"subscribed":true}}` and then streams event objects
   (no `id` field) on that connection until it closes. A subscribed connection can still

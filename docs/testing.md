@@ -203,7 +203,10 @@ over the shared `support.rs`. It exercises the whole daemon⇄CLI path without h
   success is `0`; an RPC error in `1..=5` becomes `$?` verbatim (with or without
   `--json`); a CLI-local failure — a refused non-interactive `card delete`, an
   unknown verb, a bad enum value — exits `64` and, under `--json`, carries
-  `{"code":64,"kind":"cli"}`. Out-of-range protocol codes need a **stub daemon**,
+  `{"code":64,"kind":"cli"}`. `tui_gate.rs` pins the exception: contention when the
+  TUI reader gate is enabled exits `75` with `{"code":75,"kind":"cli"}` before any
+  socket or database is created; bad configuration or an unsafe lock still exits `64`.
+  Out-of-range protocol codes need a **stub daemon**,
   a hand-rolled Unix listener answering one canned `Response::err(…, 256, …)`,
   because the real daemon cannot produce a code an exit status would silently
   turn into success: the exit clamps to `70` while the JSON envelope keeps the
