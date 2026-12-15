@@ -7,7 +7,7 @@ e2e_enable_fake_pi
 e2e_boot
 
 step 'HERDR MUTATION: dispatch a managed Pi in an owned workspace'
-FAKE_PI_IDENTITY=1 e2e_ws_create board-pi-identity-e2e
+e2e_ws_create board-pi-identity-e2e
 col_create '{"name":"Identity Execute","trigger":"auto"}' >/dev/null
 card_json="$("$BOARD_BIN" card new --title 'Pi identity' --description 'Disposable managed Pi identity probe' \
   --harness pi --model p17/pi-identity --effort low --space-kind workspace --space-ref "$E2E_WS" --json)"
@@ -28,13 +28,17 @@ while time.monotonic() < end:
     if binding:
         run, pane, terminal, pid, generation, marker = binding
         trace = pathlib.Path(tmp) / f'fake-pi-identity-{run}.log'
-        assert trace.is_file()
-        text = trace.read_text()
-        if 'registered pid=' in text:
-            assert re.findall(r'(?m)^(?:before_promotion=unavailable|registered) pid=(\d+)$', text) == [str(pid)] * 2
-            assert terminal and generation and marker is None
-            print(pane)
-            break
+        if trace.is_file():
+            receipts = re.findall(r'(?m)^(before_promotion=unavailable|registered) pid=(\d+)\n', trace.read_text())
+            # The DB row can be visible before fake Pi appends its success
+            # receipt. Wait for complete, newline-terminated evidence.
+            if any(kind == 'registered' for kind, _ in receipts):
+                assert receipts == [('before_promotion=unavailable', str(pid)), ('registered', str(pid))]
+                assert terminal and generation and marker is None
+                print(pane)
+                break
+    if db.execute('SELECT 1 FROM runs WHERE card_id = ? AND ended_at IS NOT NULL', (card,)).fetchone():
+        raise SystemExit('Run finalized before the managed Pi binding and receipts were present')
     time.sleep(0.25)
 else:
     raise SystemExit('No managed Pi binding and matching fixture trace')

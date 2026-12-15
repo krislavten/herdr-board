@@ -68,7 +68,9 @@ if [ "${BOARD_RESCUE:-0}" = "1" ]; then
 fi
 record="$(dirname "$BOARD_SOCKET")/fake-pi-run-$RUN_LABEL$suffix.json"
 identity_trace=""
-if [ "${FAKE_PI_IDENTITY:-0}" = 1 ] && [ -z "$suffix" ]; then
+# Scenario 40 selects this fixture path through managed Pi's real argv. Do not
+# rely on the Herdr server's environment or workspace-to-child inheritance.
+if [ "$model" = p17/pi-identity ] && [ -z "$suffix" ]; then
   [ "${BOARD_MANAGED_PI_V1:-0}" = 1 ] || { echo 'fake pi: managed Pi marker missing' >&2; exit 2; }
   identity_trace="$(dirname "$BOARD_SOCKET")/fake-pi-identity-$RUN_LABEL.log"
   # The run cannot be promoted before this fixture reports readiness and

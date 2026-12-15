@@ -1751,9 +1751,6 @@ e2e_ws_create() {
     if [ -n "${FAKE_PI_SLOW_PROVIDER:-}" ]; then
       extra_env+=(--env "FAKE_PI_SLOW_PROVIDER=$FAKE_PI_SLOW_PROVIDER")
     fi
-    if [ "${FAKE_PI_IDENTITY:-0}" = "1" ]; then
-      extra_env+=(--env "FAKE_PI_IDENTITY=1")
-    fi
   fi
   e2e_session_target_verify "$pid" "$identity" "${sock:-${E2E_SESSION_SOCKET:-}}" \
     || fail "refusing workspace create: session identity/socket does not match"
