@@ -567,6 +567,8 @@ impl Db {
             }
             let tx = self.conn.unchecked_transaction()?;
             if version < 16 {
+                // Unlike v14 this adds an empty child table; no referenced
+                // table is rebuilt and foreign-key enforcement stays enabled.
                 tx.execute_batch(V16_MANAGED_PI_IDENTITY_SQL)?;
             }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;

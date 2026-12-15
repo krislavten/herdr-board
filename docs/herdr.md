@@ -28,7 +28,7 @@ command, flag, or JSON shape from memory — verify against `api schema` /
 ## Compatibility gate for socket protocol 22
 
 The board supports **Herdr 0.9.0, 0.9.1, and 0.9.5** on **socket protocol 22**.
-The board uses protocol v1 and SQLite schema v15. `board-herdr` rejects a different Herdr version or
+The board uses protocol v1 and SQLite schema v16. `board-herdr` rejects a different Herdr version or
 protocol before the daemon performs workspace discovery, pane placement, an agent
 launch, a configured runner action, or a notification mutation. This is a policy
 gate, not a protocol-negotiation fallback.
@@ -343,7 +343,7 @@ DTOs are not part of this crate's public surface; repository isolation belongs i
 The checked-in schema fixture is regenerated from the installed Herdr contract and
 is not rewritten during unrelated API cleanup. The board fixture and typed client
 are currently pinned to **Herdr 0.9.0 / protocol 22**; board protocol v1 and DB
-schema v15 remain independent and unchanged.
+schema v16 remain independent and unchanged.
 
 This repo's current Herdr facts — [`docs/research.md`](research.md),
 [`docs/design.md`](design.md), and the wire shapes hard-coded in `board-herdr` —

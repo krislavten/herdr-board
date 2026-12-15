@@ -1,6 +1,6 @@
 //! Durable managed Pi identity evidence, separate from the run lifecycle.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{params, OptionalExtension};
 
 use super::Db;
 use crate::Result;
@@ -66,6 +66,30 @@ impl Db {
              ON CONFLICT(run_id) DO NOTHING",
             params![identity.run_id, identity.herdr_socket, identity.pane_id, identity.terminal_id,
                 identity.pid, identity.generation],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Transfer only the unchanged, still-unflagged source for this card, with
+    /// the exact tuple the spawner verified. The SELECT and INSERT are atomic.
+    pub fn inherit_managed_pi_identity(
+        &self,
+        source: i64,
+        verified: &ManagedPiIdentity,
+    ) -> Result<bool> {
+        let n = self.conn.execute(
+            "INSERT INTO managed_pi_identity(run_id,herdr_socket,pane_id,terminal_id,pid,generation)
+             SELECT target.id,i.herdr_socket,i.pane_id,i.terminal_id,i.pid,i.generation
+             FROM managed_pi_identity i JOIN runs origin ON origin.id=i.run_id
+             JOIN runs target ON target.id=?1 AND target.card_id=origin.card_id
+             WHERE i.run_id=?7 AND i.mismatch IS NULL AND origin.ended_at IS NOT NULL
+               AND i.herdr_socket=?2 AND i.pane_id=?3 AND i.terminal_id=?4 AND i.pid=?5 AND i.generation=?6
+               AND origin.herdr_pane_id=i.pane_id AND target.herdr_pane_id=i.pane_id
+               AND origin.harness='pi' AND target.harness='pi' AND target.system_prompt_snapshot IS NOT NULL
+               AND target.started_at IS NOT NULL AND target.ended_at IS NULL
+             ON CONFLICT(run_id) DO NOTHING",
+            params![verified.run_id, verified.herdr_socket, verified.pane_id, verified.terminal_id,
+                verified.pid, verified.generation, source],
         )?;
         Ok(n == 1)
     }

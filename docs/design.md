@@ -153,7 +153,7 @@ anchor unchanged: `pane run` exits close their child, so the anchor is what the 
 from. Old live anchors from earlier releases converge on the next successful managed launch;
 old durable child evidence remains valid tab proof.
 Herdr labels are not unique, so neither tab nor anchor ownership is inferred from one. The current
-schema v15 retains the exact anchor pane id introduced by v12 with each promoted run; after restart,
+schema v16 retains the exact anchor pane id introduced by v12 with each promoted run; after restart,
 the daemon reconstructs the exact tab and anchor only from scoped durable pane identities in the same
 session and workspace.
 A renamed anchor remains owned by identity. If that exact anchor was closed, it is recreated only by

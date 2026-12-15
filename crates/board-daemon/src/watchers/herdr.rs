@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use board_core::engine::AgentSignal;
 use board_core::protocol::{CardStatus, RunOutcome};
-use board_herdr::{AgentStatus, HerdrError, HerdrEvent, HerdrEvents, watch_subscriptions};
+use board_herdr::{watch_subscriptions, AgentStatus, HerdrError, HerdrEvent, HerdrEvents};
 
 use super::{apply_signal, run_open};
 use crate::dispatch::finalize_run;
@@ -115,6 +115,7 @@ pub(super) struct SocketWatch {
     retry_at: Instant,
     retry_delay: Duration,
     reconcile_at: Instant,
+    pi_sample_at: Instant,
     pi_checks: HashMap<i64, crate::process_identity::Confirmation>,
 }
 
@@ -127,6 +128,7 @@ impl SocketWatch {
             retry_at: now,
             retry_delay: timing.retry_initial,
             reconcile_at: now,
+            pi_sample_at: now,
             pi_checks: HashMap::new(),
         }
     }
@@ -160,7 +162,12 @@ impl HerdrSocketSupervisor {
             match self.sockets.get_mut(&socket) {
                 Some(state) if state.panes != panes => {
                     let generation = state.generation.saturating_add(1);
-                    *state = SocketWatch::new(panes, generation, now, self.timing);
+                    let mut next = SocketWatch::new(panes, generation, now, self.timing);
+                    // Other panes entering/leaving this socket must neither
+                    // starve a run's checks nor supply a rapid second sample.
+                    next.pi_sample_at = state.pi_sample_at;
+                    next.pi_checks = std::mem::take(&mut state.pi_checks);
+                    *state = next;
                 }
                 Some(_) => {}
                 None => {
@@ -187,11 +194,11 @@ impl HerdrSocketSupervisor {
                         reconcile_socket(
                             d,
                             socket,
-                            &state.panes,
+                            state,
                             self.connector.as_ref(),
-                            &mut state.pi_checks,
+                            now,
+                            self.timing.reconcile,
                         );
-                        state.reconcile_at = now + self.timing.reconcile;
                     }
                     Err(error) => {
                         tracing::debug!(
@@ -206,11 +213,11 @@ impl HerdrSocketSupervisor {
                 reconcile_socket(
                     d,
                     socket,
-                    &state.panes,
+                    state,
                     self.connector.as_ref(),
-                    &mut state.pi_checks,
+                    now,
+                    self.timing.reconcile,
                 );
-                state.reconcile_at = now + self.timing.reconcile;
             }
             let polled = state
                 .events
@@ -249,28 +256,33 @@ pub(super) fn herdr_event_thread(d: Arc<Daemon>) {
 fn reconcile_socket(
     d: &Arc<Daemon>,
     socket: &std::path::Path,
-    watched: &[String],
+    state: &mut SocketWatch,
     connector: &dyn WatchConnector,
-    pi_checks: &mut HashMap<i64, crate::process_identity::Confirmation>,
+    now: Instant,
+    interval: Duration,
 ) {
+    state.reconcile_at = now + interval;
     // Any transport/decode/deadline failure is Unknown, never Gone.
     let Ok(snapshot) = connector.snapshot(socket) else {
-        pi_checks.clear();
+        state.pi_checks.clear();
         return;
     };
-    crate::managed_pi::reconcile(
-        d,
-        socket,
-        watched.iter().filter_map(|pane| {
-            Some((
-                pane.as_str(),
-                snapshot.terminal_ids.get(pane)?.as_str(),
-                find_run_by_pane(d, pane, socket)?,
-            ))
-        }),
-        pi_checks,
-    );
-    for pane_id in watched {
+    if now >= state.pi_sample_at {
+        state.pi_sample_at = now + interval;
+        crate::managed_pi::reconcile(
+            d,
+            socket,
+            state.panes.iter().filter_map(|pane| {
+                Some((
+                    pane.as_str(),
+                    snapshot.terminal_ids.get(pane).map(String::as_str),
+                    find_run_by_pane(d, pane, socket)?,
+                ))
+            }),
+            &mut state.pi_checks,
+        );
+    }
+    for pane_id in &state.panes {
         let event = match snapshot.panes.get(pane_id) {
             Some(status) => HerdrEvent::AgentStatusChanged {
                 pane_id: pane_id.clone(),

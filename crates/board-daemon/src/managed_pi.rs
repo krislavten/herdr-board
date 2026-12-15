@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use board_core::Result;
 use board_core::db::{ManagedPiIdentity, ManagedPiMismatch};
 use board_core::protocol::{BoardChangedReason, RegisterManagedPiParams};
+use board_core::Result;
 
 use crate::process_identity::{self, Confirmation, Identity, Mismatch, Observation};
 use crate::state::Daemon;
@@ -22,10 +22,10 @@ pub(crate) fn register(d: &Arc<Daemon>, params: RegisterManagedPiParams) -> Resu
         if run.is_local || run.pane_id.as_deref() != Some(params.pane_id.as_str()) {
             return Ok(false);
         }
-        run.handle
-            .herdr_socket
-            .clone()
-            .unwrap_or_else(|| d.default_herdr_socket())
+        let Some(socket) = run.handle.herdr_socket.clone() else {
+            return Ok(false);
+        };
+        socket
     };
     let Some(socket_text) = socket.to_str() else {
         return Ok(false);
@@ -82,7 +82,7 @@ pub(crate) fn inherit(
     }
     let mut client = crate::herdr_conn::connect_checked(socket).ok()?;
     let pane = client.pane_get(pane_id).ok()??;
-    if pane.pane_id != pane_id
+    if pane.pane_id != from.pane_id
         || pane.terminal_id != from.terminal_id
         || pane.agent.as_deref() != Some("pi")
         || process_identity::observe(from.pid)
@@ -100,7 +100,7 @@ pub(crate) fn inherit(
 pub(crate) fn reconcile<'a>(
     d: &Arc<Daemon>,
     socket: &Path,
-    watched: impl Iterator<Item = (&'a str, &'a str, i64)>,
+    watched: impl Iterator<Item = (&'a str, Option<&'a str>, i64)>,
     checks: &mut HashMap<i64, Confirmation>,
 ) {
     // A sample is consecutive only for bindings verified in both snapshots.
@@ -112,8 +112,15 @@ pub(crate) fn reconcile<'a>(
         if report.mismatch.is_some()
             || Some(report.herdr_socket.as_str()) != socket.to_str()
             || report.pane_id != pane
-            || report.terminal_id != terminal
         {
+            continue;
+        }
+        if terminal != Some(report.terminal_id.as_str()) {
+            // Unknown: fail closed and break the consecutive-sample chain.
+            tracing::debug!(
+                run_id,
+                "managed Pi terminal identity missing or no longer matches"
+            );
             continue;
         }
         let expected = Identity {
@@ -209,7 +216,7 @@ mod tests {
                 checks,
             )
         };
-        sample(&mut checks, "t1");
+        sample(&mut checks, Some("t1"));
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(live.unwrap());
@@ -222,12 +229,15 @@ mod tests {
                 .mismatch
         };
         assert_eq!(marker(), None);
-        sample(&mut checks, "t1");
+        sample(&mut checks, Some("t1"));
         assert_eq!(marker(), None);
-        sample(&mut checks, "other-terminal");
-        sample(&mut checks, "t1");
+        sample(&mut checks, None);
+        sample(&mut checks, Some("t1"));
         assert_eq!(marker(), None);
-        sample(&mut checks, "t1");
+        sample(&mut checks, Some("other-terminal"));
+        sample(&mut checks, Some("t1"));
+        assert_eq!(marker(), None);
+        sample(&mut checks, Some("t1"));
         assert_eq!(marker().as_deref(), Some("gone"));
         let db = d.store.lock();
         assert!(db.get_run(run.id).unwrap().ended_at.is_none());

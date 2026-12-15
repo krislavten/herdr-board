@@ -276,6 +276,7 @@ fn adopt_alive(
         current_run.timeout_deadline_at_ms,
     );
     let socket = match target {
+        SessionTarget::Default(socket) if current_run.harness == "pi" => Some(socket),
         SessionTarget::Default(_) => None,
         SessionTarget::Resolved(socket) => Some(socket),
         SessionTarget::Unresolved => return,

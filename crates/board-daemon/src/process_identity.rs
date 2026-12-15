@@ -39,9 +39,10 @@ impl Confirmation {
             _ => None,
         };
         let sample = mismatch.map(|mismatch| (expected.clone(), mismatch));
-        let confirmed = sample.is_some() && self.previous == sample;
-        self.previous = sample;
-        confirmed.then(|| self.previous.as_ref().unwrap().1.clone())
+        let previous = std::mem::replace(&mut self.previous, sample);
+        previous
+            .filter(|old| self.previous.as_ref() == Some(old))
+            .map(|(_, reason)| reason)
     }
 }
 
@@ -68,7 +69,7 @@ fn confirm_absent(pid: libc::pid_t) -> Observation {
 
 #[cfg(target_os = "macos")]
 fn observe_platform(pid: libc::pid_t) -> Observation {
-    use std::mem::{MaybeUninit, size_of};
+    use std::mem::{size_of, MaybeUninit};
 
     let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;

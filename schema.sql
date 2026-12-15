@@ -1,5 +1,5 @@
 -- herdr-board SQLite schema (WAL mode; boardd is the only writer).
--- This file is the CURRENT (schema v15) shape: a fresh DB is created directly
+-- This file is the CURRENT (schema v16) shape: a fresh DB is created directly
 -- from it and stamped `PRAGMA user_version = 15`. Existing databases are upgraded
 -- by migrations in board-core/src/db/migrations.rs (kept in sync with this file).
 PRAGMA journal_mode = WAL;

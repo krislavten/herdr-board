@@ -16,7 +16,7 @@ use board_core::protocol::{BoardChangedReason, CardStatus, RunOutcome};
 use board_core::{Error, Result};
 use board_herdr::HerdrClient;
 
-use crate::dispatch::ownership::{OwnedPanes, owned_pane_ids, reconstruct_owned_tab_id};
+use crate::dispatch::ownership::{owned_pane_ids, reconstruct_owned_tab_id, OwnedPanes};
 use crate::dispatch::pass::launch_session;
 use crate::dispatch::space::resolve_space;
 use crate::spawner::HerdrLaunchPlan;
@@ -212,9 +212,11 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
     if let Some(reg) = &d.session_registry {
         match reg.resolve(launch_session) {
             Ok(resolved) => {
-                // Only stamp a non-default socket on the req (keeps the default
-                // path implicit, matching the spawner's fallback).
-                if resolved.socket.as_path() != reg.default_socket() {
+                // Identity reports require an exact persisted placement, even
+                // for managed Pi runs launched into the current default session.
+                if req.agent_kind.as_deref() == Some("pi")
+                    || resolved.socket.as_path() != reg.default_socket()
+                {
                     req.herdr_socket = Some(resolved.socket);
                 }
             }
@@ -422,14 +424,12 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
     {
         if let Some(source) = reuse_source {
             let from = d.store.lock().managed_pi_identity(source).ok().flatten();
-            let socket = handle
-                .herdr_socket
-                .clone()
-                .unwrap_or_else(|| d.default_herdr_socket());
+            let socket = handle.herdr_socket.clone();
             let pane = handle.pane_id.clone().unwrap_or_default();
             let next = run.id;
             tokio::task::spawn_blocking(move || {
-                crate::managed_pi::inherit(from?, next, &socket, &pane)
+                crate::managed_pi::inherit(from?, next, &socket?, &pane)
+                    .map(|verified| (source, verified))
             })
             .await
             .ok()
@@ -443,8 +443,12 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
     if !register_spawned_run(d, run.id, handle, started, deadline, deadline_at_ms)? {
         return Ok(false);
     }
-    if let Some(identity) = inherited_pi {
-        if let Err(error) = d.store.lock().bind_managed_pi_identity(&identity) {
+    if let Some((source_run_id, identity)) = inherited_pi {
+        if let Err(error) = d
+            .store
+            .lock()
+            .inherit_managed_pi_identity(source_run_id, &identity)
+        {
             tracing::warn!(run_id = run.id, %error, "cannot inherit managed Pi identity");
         }
     }
