@@ -285,7 +285,8 @@ Successful `--json` output goes to stdout. JSON errors go to stderr, leave stdou
 stable envelope `{"error":{"code":N,"kind":"...","message":"...","details":...}}`; `kind` and
 `details` are additive and may be absent. An error the **daemon** raised carries its protocol code —
 1 bad request, 2 not found, 3 invalid state, 4 Herdr unavailable, 5 internal. An error the **CLI**
-itself raised carries `{"code":64,"kind":"cli"}`.
+itself raised normally carries `{"code":64,"kind":"cli"}`. The opt-in TUI reader gate uses
+`{"code":75,"kind":"cli"}` for exclusive maintenance contention instead.
 
 Bad enum values are one shape everywhere: `invalid <kind> '<value>' (expected: a, b, c)`.
 
@@ -299,6 +300,7 @@ Scripted agents should branch on `$?`, not on stderr text.
 | `1`–`5` | The daemon's protocol code, passed straight through (see above). |
 | `64` | The CLI itself refused: a clap usage/parse error, a declined confirmation prompt, a bad enum value, a column name that resolves to nothing client-side, or a missing `$BOARD_CARD_ID`. `EX_USAGE`. |
 | `70` | The daemon reported a protocol code outside `1..=5`. Clamped, because an exit status is taken mod 256. `EX_SOFTWARE`. |
+| `75` | `board tui` was blocked by the opt-in reader gate before any daemon connection. Retry after maintenance. `EX_TEMPFAIL`. |
 
 ```bash
 board done --outcome ok || case $? in

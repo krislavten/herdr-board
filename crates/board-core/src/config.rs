@@ -53,6 +53,9 @@ pub struct DaemonConfig {
     /// Optional absolute public CLI entrypoint for new and rescued panes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_cli_path: Option<PathBuf>,
+    /// Require the native TUI to join the public CLI's shared maintenance lock.
+    #[serde(default)]
+    pub tui_reader_gate: bool,
 }
 
 impl Default for DaemonConfig {
@@ -63,6 +66,7 @@ impl Default for DaemonConfig {
             local_poll_ms: default_local_poll_ms(),
             tick_ms: default_tick_ms(),
             public_cli_path: None,
+            tui_reader_gate: false,
         }
     }
 }

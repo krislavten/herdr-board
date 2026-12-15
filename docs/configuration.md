@@ -19,6 +19,7 @@ timeout_unit_secs = 60      # seconds per column timeout_minutes unit
 tick_ms = 1000              # timeout/idle watcher interval
 local_poll_ms = 2000        # local-spawner liveness interval
 # public_cli_path = "/path/to/public/board" # optional absolute path for BOARD_BIN
+# tui_reader_gate = true                  # optional; join that public entry's maintenance lock
 
 [harness.myharness]
 argv = ["mytool", "--model", "{model}"]
@@ -38,6 +39,16 @@ public subcommands. In particular, forward the configured-harness `__pane-exited
 callback and managed Pi's `__register-managed-pi` call with their argv intact. The Pi
 registration also requires the native CLI to keep Pi as its direct parent (a wrapper
 can `exec` the CLI for that call). Validate these paths before deploying a wrapper.
+
+Enable `[daemon].tui_reader_gate` when the public entrypoint implements the Board
+reader-gate lock protocol. This defaults off. A directly launched TUI (including the
+plugin's bundled binary) requires an existing absolute `public_cli_path`, resolves it
+as the public wrapper does, and takes a shared lock on the sibling
+`.board-reader.lock` before connecting or starting boardd. It keeps the lock until the
+TUI exits; it is not inherited by boardd. An exclusive maintenance lock causes exit
+75 before any Board connection; a broken entrypoint or unsafe lock is an error, not a
+fallback. Close existing TUI readers before entering maintenance. This does not
+alter the TUI command, flags, PATH, or already-running processes.
 
 Custom harness prompts are delivered through `$BOARD_PROMPT`. The placeholders `{model}`, `{effort}`,
 and `{permission_mode}` are available in `argv`. Optional keys `models`, `efforts`, and

@@ -32,3 +32,5 @@ mod runs;
 mod scope;
 #[path = "integration/stop.rs"]
 mod stop;
+#[path = "integration/tui_gate.rs"]
+mod tui_gate;

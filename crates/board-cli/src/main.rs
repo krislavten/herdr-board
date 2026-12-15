@@ -7,6 +7,7 @@ mod daemon;
 mod helpers;
 mod render;
 mod scope;
+mod tui_gate;
 
 use std::io::Write;
 
@@ -100,6 +101,8 @@ fn dispatch(cli: Cli) -> Result<()> {
             None => run_daemon(foreground),
         },
         Cmd::Tui => {
+            // Resolve/selecting a board can already connect and auto-start it.
+            let _reader_gate = tui_gate::acquire()?;
             let board = ctx.board()?.clone();
             let client = ctx.into_client()?;
             board_tui::run_with_board(Box::new(client), board)
@@ -193,8 +196,12 @@ fn json_flag_in_options() -> bool {
 /// An RPC error reports the daemon's protocol code (`1` bad request, `2` not
 /// found, `3` invalid state, `4` herdr unavailable, `5` internal) so scripts can
 /// branch on `$?`; any other protocol code is clamped rather than passed
-/// through. Errors raised by the CLI itself use [`CLI_ERROR_CODE`].
+/// through. CLI-local errors use [`CLI_ERROR_CODE`] except for temporary
+/// TUI maintenance contention, which uses [`tui_gate::BUSY_EXIT_CODE`].
 fn exit_code(error: &anyhow::Error) -> i32 {
+    if error.is::<tui_gate::Busy>() {
+        return tui_gate::BUSY_EXIT_CODE;
+    }
     match rpc_error(error) {
         Some(rpc) => match rpc.code {
             code @ 1..=5 => code,
@@ -239,7 +246,7 @@ fn render_error(error: &anyhow::Error, json_requested: bool) {
     } else {
         json!({
             "error": {
-                "code": CLI_ERROR_CODE,
+                "code": exit_code(error),
                 "kind": "cli",
                 "message": format!("{error:#}"),
             }

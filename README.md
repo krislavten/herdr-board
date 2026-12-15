@@ -288,7 +288,8 @@ work but are hidden from `--help`. `board version [--json]` never starts boardd 
 Successful `--json` goes to stdout; JSON errors go to stderr with stdout left empty, in the stable
 envelope `{"error":{"code":N,"kind":"...","message":"...","details":...}}` (`kind` and `details` are
 additive and may be absent). Errors from the daemon carry its protocol code; errors the CLI itself
-raised carry `{"code":64,"kind":"cli"}`.
+raised normally carry `{"code":64,"kind":"cli"}`. A blocked start under the opt-in TUI reader
+gate instead carries `{"code":75,"kind":"cli"}`.
 
 The exit status carries the same number, so scripts branch on `$?` instead of parsing stderr:
 
@@ -298,6 +299,7 @@ The exit status carries the same number, so scripts branch on `$?` instead of pa
 | `1`–`5` | Daemon protocol code: bad request, not found, invalid state, Herdr unavailable, internal |
 | `64` | The CLI itself refused — usage/parse error, declined confirmation, bad enum value, unresolvable column, missing `$BOARD_CARD_ID` (`EX_USAGE`) |
 | `70` | Daemon reported a protocol code outside `1..=5`, clamped (`EX_SOFTWARE`) |
+| `75` | Opt-in TUI reader gate refused startup during exclusive maintenance; retry after it releases (`EX_TEMPFAIL`) |
 
 - [`docs/README.md`](docs/README.md) — the documentation index (design, protocol, herdr facts,
   testing, releasing), the single source of the
