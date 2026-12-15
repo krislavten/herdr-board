@@ -16,7 +16,7 @@ use board_core::protocol::{BoardChangedReason, CardStatus, RunOutcome};
 use board_core::{Error, Result};
 use board_herdr::HerdrClient;
 
-use crate::dispatch::ownership::{owned_pane_ids, reconstruct_owned_tab_id, OwnedPanes};
+use crate::dispatch::ownership::{OwnedPanes, owned_pane_ids, reconstruct_owned_tab_id};
 use crate::dispatch::pass::launch_session;
 use crate::dispatch::space::resolve_space;
 use crate::spawner::HerdrLaunchPlan;
@@ -171,6 +171,9 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
         }
         None => (agent_kind, initial_prompt, system_prompt),
     };
+    if agent_kind.as_deref() == Some("pi") && d.session_registry.is_some() {
+        env.push(("BOARD_MANAGED_PI_V1".into(), "1".into()));
+    }
     let mut req = HerdrLaunchPlan {
         // Stable, human-readable pane name `card-<id>-<column-slug>`. herdr
         // agent names are exclusive while a pane using one is open (and finished
@@ -222,6 +225,7 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
         }
     }
 
+    let mut reuse_source = None;
     // Resolve the workspace (existing or freshly created) within the card's
     // session, plus its cwd — agent.start does not inherit the latter (the
     // daemon is not a pane, so herdr's "follow" policy resolves to the daemon's
@@ -296,7 +300,7 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
             // that id is the source pane to re-prompt. Mint (fresh column)
             // mints a new id and finds no match; Fork (retry) is excluded
             // outright above — it must launch fresh so the fork actually runs.
-            let reuse_pane_id = if hop_is_fork {
+            let reuse = if hop_is_fork {
                 None
             } else {
                 self_session_id.as_deref().and_then(|sid| {
@@ -311,8 +315,12 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
                                 && r.session_id.as_deref() == Some(sid)
                         })
                         .max_by_key(|r| r.id)
-                        .and_then(|r| r.herdr_pane_id.clone())
-                        .filter(|pane| !pane.is_empty())
+                        .and_then(|r| {
+                            r.herdr_pane_id
+                                .as_ref()
+                                .filter(|pane| !pane.is_empty())
+                                .map(|pane| (r.id, pane.clone()))
+                        })
                 })
             };
             Ok::<_, anyhow::Error>((
@@ -323,7 +331,7 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
                 prior_pane_ids,
                 reclaimable_pane_ids,
                 anchor_pane_ids,
-                reuse_pane_id,
+                reuse,
             ))
         })
         .await
@@ -337,7 +345,7 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
                 durable_pane_ids,
                 reclaimable_pane_ids,
                 durable_anchor_pane_ids,
-                reuse_pane_id,
+                reuse,
             )) => {
                 req.workspace_ref = Some(id);
                 req.cwd = Some(PathBuf::from(cwd));
@@ -346,7 +354,10 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
                 req.durable_pane_ids = durable_pane_ids;
                 req.reclaimable_pane_ids = reclaimable_pane_ids;
                 req.durable_anchor_pane_ids = durable_anchor_pane_ids;
-                req.reuse_pane_id = reuse_pane_id;
+                if let Some((source, pane)) = reuse {
+                    reuse_source = Some(source);
+                    req.reuse_pane_id = Some(pane);
+                }
             }
             Err(e) => {
                 fail_queued_run(d, run.id, &format!("{e:#}"))?;
@@ -405,8 +416,37 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
     });
     let deadline = timeout_ms.and_then(|ms| started.checked_add(Duration::from_millis(ms as u64)));
     let deadline_at_ms = timeout_ms.map(|ms| d.wall_now_ms().saturating_add(ms));
+    let inherited_pi = if req.agent_kind.as_deref() == Some("pi")
+        && handle.pane_id.is_some()
+        && handle.pane_id == req.reuse_pane_id
+    {
+        if let Some(source) = reuse_source {
+            let from = d.store.lock().managed_pi_identity(source).ok().flatten();
+            let socket = handle
+                .herdr_socket
+                .clone()
+                .unwrap_or_else(|| d.default_herdr_socket());
+            let pane = handle.pane_id.clone().unwrap_or_default();
+            let next = run.id;
+            tokio::task::spawn_blocking(move || {
+                crate::managed_pi::inherit(from?, next, &socket, &pane)
+            })
+            .await
+            .ok()
+            .flatten()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     if !register_spawned_run(d, run.id, handle, started, deadline, deadline_at_ms)? {
         return Ok(false);
+    }
+    if let Some(identity) = inherited_pi {
+        if let Err(error) = d.store.lock().bind_managed_pi_identity(&identity) {
+            tracing::warn!(run_id = run.id, %error, "cannot inherit managed Pi identity");
+        }
     }
 
     // Visible antigravity warnings, authored as card comments (they appear in

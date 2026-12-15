@@ -105,6 +105,11 @@ pub(crate) enum Cmd {
         #[arg(long)]
         run_id: i64,
     },
+    #[command(name = "__register-managed-pi", hide = true)]
+    RegisterManagedPi {
+        #[arg(long)]
+        pid: u32,
+    },
     /// Move a card to a column (name, case-insensitive, or id). With
     /// `--position`, the card is reordered within its current column.
     Move {

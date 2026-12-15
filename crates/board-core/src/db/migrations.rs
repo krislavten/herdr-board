@@ -8,7 +8,18 @@ use crate::{Error, Result};
 const SCHEMA_SQL: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../schema.sql"));
 
 /// The latest schema version embedded in [`SCHEMA_SQL`].
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
+
+const V16_MANAGED_PI_IDENTITY_SQL: &str = "
+CREATE TABLE IF NOT EXISTS managed_pi_identity (
+  run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  herdr_socket TEXT NOT NULL,
+  pane_id TEXT NOT NULL,
+  terminal_id TEXT NOT NULL,
+  pid INTEGER NOT NULL CHECK (pid BETWEEN 1 AND 2147483647),
+  generation TEXT NOT NULL,
+  mismatch TEXT CHECK (mismatch IN ('gone', 'replaced'))
+);";
 
 /// v1 → v2 migration. SQLite cannot alter a CHECK constraint or drop a column
 /// in place, so `cards` is rebuilt. Legacy `space_kind` values `cwd`/`worktree`
@@ -554,8 +565,12 @@ impl Db {
                     }
                 }
             }
-            self.conn
-                .pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            let tx = self.conn.unchecked_transaction()?;
+            if version < 16 {
+                tx.execute_batch(V16_MANAGED_PI_IDENTITY_SQL)?;
+            }
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
         }
         Ok(())
     }
