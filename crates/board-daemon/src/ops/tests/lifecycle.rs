@@ -206,6 +206,131 @@ fn completion_check_is_opt_in_and_failure_outcome_stays_available() {
 }
 
 #[test]
+fn disabling_checker_does_not_waive_captured_key_or_queue_unfinishable_retry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("board.db");
+    let start = |config| {
+        crate::testkit::daemon()
+            .db(board_core::db::Db::open(&path).unwrap())
+            .config(config)
+            .db_path(path.clone())
+            .build_daemon()
+    };
+    let enabled = start(Config::from_toml("[completion_check]\nargv = [\"/bin/true\"]").unwrap());
+    let card = enabled
+        .store
+        .lock()
+        .create_card(&CardCreateParams {
+            title: "protected after restart".into(),
+            description: Some("Completion check: task".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let run = crate::dispatch::enqueue_run(&enabled, card.id, card.column_id, false).unwrap();
+    enabled
+        .store
+        .lock()
+        .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+        .unwrap();
+    drop(enabled);
+
+    let disabled = start(Config::default());
+    let done = |outcome| {
+        handle_request(
+            &disabled,
+            "run.done",
+            json!({"card_id":card.id, "run_id":run.id, "outcome":outcome}),
+        )
+    };
+    assert!(done("ok")
+        .unwrap_err()
+        .to_string()
+        .contains("configured absolute executable"));
+    assert!(disabled
+        .store
+        .lock()
+        .get_run(run.id)
+        .unwrap()
+        .ended_at
+        .is_none());
+    done("fail").unwrap();
+    let err = handle_request(&disabled, "run.retry", json!({"card_id":card.id})).unwrap_err();
+    assert!(err.to_string().contains("configured absolute executable"));
+    let db = disabled.store.lock();
+    assert!(db.open_run_for_card(card.id).unwrap().is_none());
+    assert_eq!(db.list_runs(card.id).unwrap().len(), 1);
+    let saved = db.get_run(run.id).unwrap();
+    assert_eq!(saved.outcome, Some(RunOutcome::Fail));
+    assert_eq!(saved.launch_spec.unwrap().completion_key(), Some("task"));
+}
+
+#[test]
+fn checked_completion_returns_same_success_without_replaying_effects() {
+    let config = Config::from_toml("[completion_check]\nargv = [\"/bin/true\"]").unwrap();
+    let d = test_daemon(config);
+    let card = d
+        .store
+        .lock()
+        .create_card(&CardCreateParams {
+            title: "two passing checks".into(),
+            description: Some("Completion check: task".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let target = d
+        .store
+        .lock()
+        .create_column(&ColumnCreateParams {
+            name: "Next stage".into(),
+            trigger: Some(Trigger::Auto),
+            ..Default::default()
+        })
+        .unwrap();
+    handle_request(
+        &d,
+        "column.update",
+        json!({"id":card.column_id,"on_success_column_id":target.id}),
+    )
+    .unwrap();
+    let run = crate::dispatch::enqueue_run(&d, card.id, card.column_id, false).unwrap();
+    d.store
+        .lock()
+        .promote_run_uow(run.id, Some("w1"), Some("p1"), None)
+        .unwrap();
+
+    // Both callers verified the same run while it was open. Serialize just
+    // their finalization claims to exercise the race without timing sleeps.
+    crate::completion_check::verify(&d.config, &run, "task").unwrap();
+    crate::completion_check::verify(&d.config, &run, "task").unwrap();
+    let (winner, advanced) = crate::dispatch::finalize_checked_completion(
+        &d,
+        run.id,
+        Some("winner".into()),
+        false,
+        true,
+    )
+    .unwrap();
+    assert_eq!(winner.outcome, Some(RunOutcome::Ok));
+    assert_eq!(advanced.column_id, target.id);
+    let before = d.store.lock().list_comments(card.id).unwrap().len();
+    let (duplicate, unchanged) = crate::dispatch::finalize_checked_completion(
+        &d,
+        run.id,
+        Some("not stored".into()),
+        false,
+        true,
+    )
+    .unwrap();
+    assert_eq!(duplicate.id, winner.id);
+    assert_eq!(duplicate.outcome, winner.outcome);
+    assert_eq!(duplicate.result_summary.as_deref(), Some("winner"));
+    assert_eq!(unchanged.column_id, target.id);
+    let db = d.store.lock();
+    assert_eq!(db.list_comments(card.id).unwrap().len(), before);
+    assert_eq!(db.list_runs(card.id).unwrap().len(), 2);
+}
+
+#[test]
 fn missing_next_stage_key_does_not_prevent_current_run_from_finishing() {
     let config =
         Config::from_toml("[completion_check]\nargv = [\"/bin/true\"]\ncolumns = [2]").unwrap();
@@ -246,10 +371,10 @@ fn missing_next_stage_key_does_not_prevent_current_run_from_finishing() {
 }
 
 #[test]
-fn a_completion_check_cannot_override_a_concurrent_cancel_or_move() {
+fn a_completion_check_cannot_override_a_concurrent_cancel_move_or_failure() {
     use std::time::{Duration, Instant};
 
-    for move_card in [false, true] {
+    for action in ["cancel", "move", "fail"] {
         let tmp = tempfile::tempdir().unwrap();
         let config = Config::from_toml(&format!(r#"[completion_check]
 argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 0.01; done', "{}"]"#, tmp.path().display())).unwrap();
@@ -281,7 +406,7 @@ argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(tmp.path().join("start").exists());
-        let moved = if move_card {
+        let moved = if action == "move" {
             let target = d
                 .store
                 .lock()
@@ -293,7 +418,16 @@ argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 
             handle_request(&d, "card.move", json!({"id":card.id,"column_id":target.id})).unwrap();
             Some(target.id)
         } else {
-            handle_request(&d, "run.cancel", json!({"card_id":card.id})).unwrap();
+            if action == "cancel" {
+                handle_request(&d, "run.cancel", json!({"card_id":card.id})).unwrap();
+            } else {
+                handle_request(
+                    &d,
+                    "run.done",
+                    json!({"card_id":card.id,"run_id":run.id,"outcome":"fail"}),
+                )
+                .unwrap();
+            }
             None
         };
         std::fs::write(tmp.path().join("release"), "").unwrap();
@@ -307,7 +441,11 @@ argv = ["/bin/sh", "-c", ': > "$0/start"; while [ ! -f "$0/release" ]; do sleep 
             assert!(err.to_string().contains("ended before this completion"));
             assert_eq!(
                 db.get_run(run.id).unwrap().outcome,
-                Some(RunOutcome::Cancelled)
+                Some(if action == "cancel" {
+                    RunOutcome::Cancelled
+                } else {
+                    RunOutcome::Fail
+                })
             );
         }
     }

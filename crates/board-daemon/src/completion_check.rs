@@ -43,6 +43,9 @@ pub(crate) fn key_for_run(
         .filter(|run| run.column_id == column)
         .find_map(|run| run.launch_spec.as_ref()?.completion_key())
     {
+        // Never drop a captured requirement on retry, but do not enqueue a
+        // run that cannot complete because its verifier is not configured.
+        command_config(config)?;
         return Ok(Some(key.to_owned()));
     }
     if config.completion_check.is_none() {

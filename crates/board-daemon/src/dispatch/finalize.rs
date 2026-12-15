@@ -116,7 +116,11 @@ fn finalize_run_inner(
         let db = d.store.lock();
         let existing = db.get_run(run_id)?;
         if existing.ended_at.is_some() {
-            if matches!(guard, FinalizeGuard::CheckedCompletion) {
+            // A concurrent successful check already committed this exact run.
+            // Return the winner without replaying effects, even after its auto-hop.
+            if matches!(guard, FinalizeGuard::CheckedCompletion)
+                && existing.outcome != Some(RunOutcome::Ok)
+            {
                 return Err(Error::InvalidState(format!(
                     "run {run_id} ended before this completion could be recorded"
                 )));
