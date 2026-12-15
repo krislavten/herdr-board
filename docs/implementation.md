@@ -26,11 +26,12 @@ The final compatibility matrix is: board protocol **v1**, SQLite schema **v16**,
 Herdr **0.9.0 / socket protocol 22**. The versioned source of truth is `schema.sql` for fresh
 SQLite databases and `board-core::db` migrations for upgrades; `board-core::protocol` owns the
 board wire DTOs; `board-herdr` owns only the verified Herdr socket surface; and `docs/design.md`
-and `docs/protocol.md` explain behavior rather than defining duplicate serde shapes. Schema v15 adds
-projects (canonical-path identity, Global as the special project), per-project named boards,
-persistent selection, and capped recency on top of v13's soft-deleted comments and immutable
-comment-history snapshots; the CLI exposes the project/board subcommands while boardd remains the
-sole SQLite writer. The complete live use-case catalog
+and `docs/protocol.md` explain behavior rather than defining duplicate serde shapes. v14 adds
+projects, per-project boards, persistent selection, and capped recency on top of v13's soft-deleted
+comments and immutable comment history. v15 adds project and board archive timestamps. v16 adds
+`managed_pi_identity` for the process binding and mismatch marker, without rewriting existing runs.
+The CLI exposes the project/board subcommands while boardd remains the sole SQLite writer.
+The complete live use-case catalog
 is [`../e2e/README.md`](../e2e/README.md), scenarios **01–40** (through `e2e/40-managed-pi-identity.sh`); the safe
 static harness is `e2e/test-harness.sh`, while `e2e/run-all.sh` is the opt-in live gate.
 

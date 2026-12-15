@@ -4,11 +4,10 @@ set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/lib.sh"
 trap e2e_cleanup EXIT
 e2e_enable_fake_pi
-export FAKE_PI_IDENTITY=1
 e2e_boot
 
 step 'HERDR MUTATION: dispatch a managed Pi in an owned workspace'
-e2e_ws_create board-pi-identity-e2e
+FAKE_PI_IDENTITY=1 e2e_ws_create board-pi-identity-e2e
 col_create '{"name":"Identity Execute","trigger":"auto"}' >/dev/null
 card_json="$("$BOARD_BIN" card new --title 'Pi identity' --description 'Disposable managed Pi identity probe' \
   --harness pi --model p17/pi-identity --effort low --space-kind workspace --space-ref "$E2E_WS" --json)"
