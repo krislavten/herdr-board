@@ -830,19 +830,21 @@ fn prepare_enqueue_values_is_deterministic_for_equivalent_inputs() {
 #[test]
 fn board_env_carries_the_run_id_for_dispatch_and_withholds_it_for_a_rescue() {
     let socket = std::path::Path::new("/tmp/boardd.sock");
-    let dispatched: Vec<String> = board_env(7, Some(42), socket)
-        .unwrap()
-        .into_iter()
-        .map(|(key, _)| key)
-        .collect();
+    let public = std::path::Path::new("/public/Board Tools/board");
+    let dispatched = board_env(7, Some(42), socket, Some(public)).unwrap();
     assert_eq!(
-        dispatched,
+        dispatched
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect::<Vec<_>>(),
         ["BOARD_CARD_ID", "BOARD_RUN_ID", "BOARD_SOCKET", "BOARD_BIN"]
     );
+    assert_eq!(dispatched[3].1, public.to_str().unwrap());
 
     // A rescued pane belongs to no run, so it must not receive the actor
     // credential `board comment`/`board done` authenticate with.
-    let rescued = board_env(7, None, socket).unwrap();
+    let rescued = board_env(7, None, socket, Some(public)).unwrap();
+    assert_eq!(rescued[2].1, public.to_str().unwrap());
     assert!(rescued.iter().all(|(key, _)| key != "BOARD_RUN_ID"));
     assert_eq!(
         rescued

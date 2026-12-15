@@ -2,7 +2,7 @@
 //! resulting handle. Everything between "the queue chose this run" and "the run
 //! is durably promoted" lives here.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +31,8 @@ use crate::state::{ActiveRun, Daemon};
 pub(crate) fn board_env(
     card_id: i64,
     run_id: Option<i64>,
-    socket_path: &std::path::Path,
+    socket_path: &Path,
+    public_cli_path: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
     let mut env = vec![("BOARD_CARD_ID".to_string(), card_id.to_string())];
     if let Some(run_id) = run_id {
@@ -41,10 +42,12 @@ pub(crate) fn board_env(
         "BOARD_SOCKET".to_string(),
         socket_path.to_string_lossy().into_owned(),
     ));
-    env.push((
-        "BOARD_BIN".to_string(),
-        std::env::current_exe()?.to_string_lossy().into_owned(),
-    ));
+    // Keep an operator-provided wrapper/symlink path verbatim, not its target.
+    let cli = match public_cli_path {
+        Some(path) => path.to_string_lossy().into_owned(),
+        None => std::env::current_exe()?.to_string_lossy().into_owned(),
+    };
+    env.push(("BOARD_BIN".to_string(), cli));
     Ok(env)
 }
 
@@ -159,7 +162,12 @@ pub(super) async fn spawn_one(d: &Arc<Daemon>, run: &Run, card: &Card) -> Result
     // Appended once, after the base env is final. The v11 branch above replaces
     // `env` wholesale, so pushing the board variables before it would only be
     // discarded again.
-    env.extend(board_env(card.id, Some(run.id), &d.socket_path)?);
+    env.extend(board_env(
+        card.id,
+        Some(run.id),
+        &d.socket_path,
+        d.settings.public_cli_path.as_deref(),
+    )?);
     let (agent_kind, initial_prompt, system_prompt) = match run.launch_spec.as_ref() {
         Some(spec) => {
             let execution = spec.execution();

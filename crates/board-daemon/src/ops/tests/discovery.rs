@@ -532,7 +532,9 @@ fn run_focus_rescue_gives_the_new_pane_the_board_env_but_never_the_run_credentia
     // `pane.split`, not `agent.start`. Without it a harness that reads the board
     // env (every checked-in fixture does, under `set -u`) exits immediately.
     let fake = fake_rescue_herdr(RescueFakeFaults::default());
-    let d = test_daemon_with_herdr_spawner(Config::default(), fake.socket.clone());
+    let mut d = test_daemon_with_herdr_spawner(Config::default(), fake.socket.clone());
+    let public_cli_path = "/public/Board Tools/board";
+    Arc::get_mut(&mut d).unwrap().settings.public_cli_path = Some(public_cli_path.into());
     let (card_id, run_id) = add_rescuable_run(&d, "pi", Some("pi"), Some("conv-1"), true);
 
     handle_request(
@@ -548,7 +550,10 @@ fn run_focus_rescue_gives_the_new_pane_the_board_env_but_never_the_run_credentia
         env.get("BOARD_SOCKET").map(String::as_str),
         Some("/tmp/board-test.sock")
     );
-    assert!(env.contains_key("BOARD_BIN"), "env: {env:?}");
+    assert_eq!(
+        env.get("BOARD_BIN").map(String::as_str),
+        Some(public_cli_path)
+    );
     assert_eq!(env.get("BOARD_RESCUE"), Some(&"1".to_string()));
     assert_eq!(
         env.get("BOARD_RESUME_SESSION_ID"),

@@ -18,11 +18,26 @@ spawner = "herdr"          # herdr = agent panes (default); local = child proces
 timeout_unit_secs = 60      # seconds per column timeout_minutes unit
 tick_ms = 1000              # timeout/idle watcher interval
 local_poll_ms = 2000        # local-spawner liveness interval
+# public_cli_path = "/path/to/public/board" # optional absolute path for BOARD_BIN
 
 [harness.myharness]
 argv = ["mytool", "--model", "{model}"]
 resume = false             # can this harness resume a recorded conversation? default false
 ```
+
+If `[daemon].public_cli_path` is set, new dispatches and reopened (rescued) panes receive
+that absolute path as `$BOARD_BIN`, without resolving symlinks or probing the entrypoint.
+Integrations that invoke `$BOARD_BIN` can then use a public wrapper even when boardd runs
+from a private binary. This setting does not change `PATH`: bare commands such as
+`board comment` and `board done` still resolve through the pane's `PATH`, which operators
+must configure separately. Unset preserves the running executable path; a relative path
+is a startup error. It does not change the daemon's executable or existing panes.
+
+The public entrypoint must be compatible with the full Board CLI, not a filter for
+public subcommands. In particular, forward the configured-harness `__pane-exited`
+callback and managed Pi's `__register-managed-pi` call with their argv intact. The Pi
+registration also requires the native CLI to keep Pi as its direct parent (a wrapper
+can `exec` the CLI for that call). Validate these paths before deploying a wrapper.
 
 Custom harness prompts are delivered through `$BOARD_PROMPT`. The placeholders `{model}`, `{effort}`,
 and `{permission_mode}` are available in `argv`. Optional keys `models`, `efforts`, and
