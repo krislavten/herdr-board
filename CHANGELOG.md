@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- [#9](https://github.com/krislavten/herdr-board/pull/9) Configure the public Board command path passed to new and rescued panes.
 - [#8](https://github.com/krislavten/herdr-board/pull/8) Require external evidence before marking a run successful.
 - [#5](https://github.com/krislavten/herdr-board/pull/5) Accept Herdr 0.9.5 on socket protocol 22.
 - [#4](https://github.com/krislavten/herdr-board/pull/4) Managed Pi cards can use their card identity to receive KT messages.
