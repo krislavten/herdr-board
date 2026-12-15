@@ -38,6 +38,7 @@ fn watch_error_category(error: &HerdrError) -> &'static str {
 #[derive(Default)]
 pub(super) struct WatchSnapshot {
     pub(super) panes: HashMap<String, AgentStatus>,
+    pub(super) terminal_ids: HashMap<String, String>,
 }
 
 pub(super) trait WatchConnector: Send + Sync {
@@ -72,8 +73,17 @@ impl WatchConnector for HerdrWatchConnector {
         // incompatible socket must therefore fail here (Unknown), never answer.
         let mut client = crate::herdr_conn::connect_checked(socket)?;
         let snapshot = client.session_snapshot()?;
+        let terminal_ids = snapshot
+            .panes
+            .iter()
+            .filter(|pane| !pane.terminal_id.is_empty())
+            .map(|pane| (pane.pane_id.clone(), pane.terminal_id.clone()))
+            .collect();
         let panes = crate::herdr_snapshot::snapshot_pane_statuses(snapshot);
-        Ok(WatchSnapshot { panes })
+        Ok(WatchSnapshot {
+            panes,
+            terminal_ids,
+        })
     }
 }
 
@@ -105,6 +115,8 @@ pub(super) struct SocketWatch {
     retry_at: Instant,
     retry_delay: Duration,
     reconcile_at: Instant,
+    pi_sample_at: Instant,
+    pi_checks: HashMap<i64, crate::process_identity::Confirmation>,
 }
 
 impl SocketWatch {
@@ -116,11 +128,14 @@ impl SocketWatch {
             retry_at: now,
             retry_delay: timing.retry_initial,
             reconcile_at: now,
+            pi_sample_at: now,
+            pi_checks: HashMap::new(),
         }
     }
 
     fn disconnected(&mut self, now: Instant, timing: WatchTiming) {
         self.events = None;
+        self.pi_checks.clear();
         self.retry_at = now + self.retry_delay;
         self.retry_delay = (self.retry_delay * 2).min(timing.retry_max);
     }
@@ -147,7 +162,12 @@ impl HerdrSocketSupervisor {
             match self.sockets.get_mut(&socket) {
                 Some(state) if state.panes != panes => {
                     let generation = state.generation.saturating_add(1);
-                    *state = SocketWatch::new(panes, generation, now, self.timing);
+                    let mut next = SocketWatch::new(panes, generation, now, self.timing);
+                    // Other panes entering/leaving this socket must neither
+                    // starve a run's checks nor supply a rapid second sample.
+                    next.pi_sample_at = state.pi_sample_at;
+                    next.pi_checks = std::mem::take(&mut state.pi_checks);
+                    *state = next;
                 }
                 Some(_) => {}
                 None => {
@@ -171,8 +191,14 @@ impl HerdrSocketSupervisor {
                         state.events = Some(events);
                         state.retry_delay = self.timing.retry_initial;
                         // The subscription ack has completed before snapshot I/O.
-                        reconcile_socket(d, socket, &state.panes, self.connector.as_ref());
-                        state.reconcile_at = now + self.timing.reconcile;
+                        reconcile_socket(
+                            d,
+                            socket,
+                            state,
+                            self.connector.as_ref(),
+                            now,
+                            self.timing.reconcile,
+                        );
                     }
                     Err(error) => {
                         tracing::debug!(
@@ -184,8 +210,14 @@ impl HerdrSocketSupervisor {
                 }
             }
             if state.events.is_some() && now >= state.reconcile_at {
-                reconcile_socket(d, socket, &state.panes, self.connector.as_ref());
-                state.reconcile_at = now + self.timing.reconcile;
+                reconcile_socket(
+                    d,
+                    socket,
+                    state,
+                    self.connector.as_ref(),
+                    now,
+                    self.timing.reconcile,
+                );
             }
             let polled = state
                 .events
@@ -224,14 +256,33 @@ pub(super) fn herdr_event_thread(d: Arc<Daemon>) {
 fn reconcile_socket(
     d: &Arc<Daemon>,
     socket: &std::path::Path,
-    watched: &[String],
+    state: &mut SocketWatch,
     connector: &dyn WatchConnector,
+    now: Instant,
+    interval: Duration,
 ) {
+    state.reconcile_at = now + interval;
     // Any transport/decode/deadline failure is Unknown, never Gone.
     let Ok(snapshot) = connector.snapshot(socket) else {
+        state.pi_checks.clear();
         return;
     };
-    for pane_id in watched {
+    if now >= state.pi_sample_at {
+        state.pi_sample_at = now + interval;
+        crate::managed_pi::reconcile(
+            d,
+            socket,
+            state.panes.iter().filter_map(|pane| {
+                Some((
+                    pane.as_str(),
+                    snapshot.terminal_ids.get(pane).map(String::as_str),
+                    find_run_by_pane(d, pane, socket)?,
+                ))
+            }),
+            &mut state.pi_checks,
+        );
+    }
+    for pane_id in &state.panes {
         let event = match snapshot.panes.get(pane_id) {
             Some(status) => HerdrEvent::AgentStatusChanged {
                 pane_id: pane_id.clone(),

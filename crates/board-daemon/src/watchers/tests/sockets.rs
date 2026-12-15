@@ -263,7 +263,10 @@ impl WatchConnector for FakeSocketConnector {
             .or_default()
             .pop_front()
         {
-            Some(Some(panes)) => Ok(WatchSnapshot { panes }),
+            Some(Some(panes)) => Ok(WatchSnapshot {
+                panes,
+                ..WatchSnapshot::default()
+            }),
             Some(None) => Err(HerdrError::Disconnected),
             None => Ok(WatchSnapshot {
                 panes: HashMap::from([
@@ -271,6 +274,7 @@ impl WatchConnector for FakeSocketConnector {
                     ("shared-pane".into(), AgentStatus::Working),
                     ("changed-pane".into(), AgentStatus::Working),
                 ]),
+                ..WatchSnapshot::default()
             }),
         }
     }

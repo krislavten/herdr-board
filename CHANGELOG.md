@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format is based on
 - [#4](https://github.com/krislavten/herdr-board/pull/4) Managed Pi cards can use their card identity to receive KT messages.
 - [#1](https://github.com/krislavten/herdr-board/pull/1) Configure tool-shell environment variables for Codex cards and register their KT identity at dispatch.
 
+### Fixed
+
+- [#7](https://github.com/krislavten/herdr-board/pull/7) Flag an exited or replaced managed Pi on its card without closing the pane or finishing the run.
+
 ## [0.17.0] - 2026-09-13
 
 ### Added

@@ -149,6 +149,37 @@ pub(crate) fn cmd_pane_exited(card_id: Option<i64>, run_id: i64, ctx: &mut Ctx) 
     Ok(())
 }
 
+pub(crate) fn cmd_register_managed_pi(pid: u32) -> Result<()> {
+    // The extension uses execFile directly, so report its real PID, never a
+    // foreground shell's PID or one guessed from the pane state.
+    // SAFETY: getppid has no preconditions.
+    anyhow::ensure!(
+        pid > 0 && unsafe { libc::getppid() } as u32 == pid,
+        "PID is not the caller"
+    );
+    let pane_id = actor_pane_id().context("managed Pi has no Herdr pane")?;
+    let run_id = actor_run_id()?.context("managed Pi has no board run")?;
+    let socket = std::env::var_os("BOARD_SOCKET").context("managed Pi has no board socket")?;
+    let socket = std::path::Path::new(&socket);
+    anyhow::ensure!(
+        socket.is_absolute(),
+        "managed Pi board socket must be absolute"
+    );
+    let result = board_core::client::UnixClient::connect(socket)?.call(
+        "run.register_managed_pi",
+        serde_json::to_value(board_core::protocol::RegisterManagedPiParams {
+            run_id,
+            pane_id,
+            pid,
+        })?,
+    )?;
+    anyhow::ensure!(
+        result.get("registered").and_then(|v| v.as_bool()) == Some(true),
+        "managed Pi registration unavailable"
+    );
+    Ok(())
+}
+
 pub(crate) fn cmd_run_action(card_id: i64, ctx: &mut Ctx, retry: bool) -> Result<()> {
     let json = ctx.json();
     let result = if retry {

@@ -100,6 +100,14 @@ struct Fixture {
 }
 
 fn fixture(session: Option<&str>, pane: Option<&str>) -> Fixture {
+    fixture_with_system_prompt(session, pane, None)
+}
+
+fn fixture_with_system_prompt(
+    session: Option<&str>,
+    pane: Option<&str>,
+    system_prompt_snapshot: Option<&str>,
+) -> Fixture {
     let db = Db::open_in_memory().unwrap();
     let card = db
         .create_card(&CardCreateParams {
@@ -115,7 +123,7 @@ fn fixture(session: Option<&str>, pane: Option<&str>) -> Fixture {
             harness: "pi",
             argv_json: "[]",
             prompt_snapshot: "p",
-            system_prompt_snapshot: None,
+            system_prompt_snapshot,
             launch_spec_json: None,
             session_id: session,
             session,
@@ -320,6 +328,34 @@ async fn alive_blocked_restores_status_and_default_socket_watch_identity() {
         .is_none());
     drop(active);
     assert_eq!(f.d.default_herdr_socket(), socket);
+    assert_eq!(
+        f.d.watch.lock().unwrap().panes_by_socket.get(&socket),
+        Some(&vec!["pane-1".to_string()])
+    );
+}
+
+#[tokio::test]
+async fn adopting_default_managed_pi_pins_the_observed_socket() {
+    let f = fixture_with_system_prompt(None, Some("pane-1"), Some("managed Pi prompt"));
+    let socket = PathBuf::from("/observed-default.sock");
+    assert_ne!(f.d.default_herdr_socket(), socket);
+    reconcile_once(
+        &f.d,
+        resolver(None, SessionTarget::Default(socket.clone())),
+        runtime(Script::Snapshot(RuntimeSnapshot::new([(
+            "pane-1",
+            AgentStatus::Working,
+        )]))),
+        f.clock.clone(),
+    )
+    .await;
+    assert_eq!(
+        f.d.sched.lock().unwrap().active[&f.run.id]
+            .handle
+            .herdr_socket
+            .as_ref(),
+        Some(&socket)
+    );
     assert_eq!(
         f.d.watch.lock().unwrap().panes_by_socket.get(&socket),
         Some(&vec!["pane-1".to_string()])

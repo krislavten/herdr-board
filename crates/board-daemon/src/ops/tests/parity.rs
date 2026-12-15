@@ -35,6 +35,8 @@ const KNOWN_UNIMPLEMENTED: &[&str] = &[
     "harness.list",
     "run.cancel",
     "run.pane_exited",
+    // Internal managed Pi extension startup registration, no public TUI request.
+    "run.register_managed_pi",
     "run.retry",
     "session.list",
     "space.list",

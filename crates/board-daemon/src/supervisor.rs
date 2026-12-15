@@ -275,7 +275,11 @@ fn adopt_alive(
         wall_now_ms,
         current_run.timeout_deadline_at_ms,
     );
+    // Registration requires the exact observed socket for managed Pi. Legacy
+    // default runs have no managed prompt and keep the existing fallback.
+    let managed_pi = current_run.harness == "pi" && current_run.system_prompt_snapshot.is_some();
     let socket = match target {
+        SessionTarget::Default(socket) if managed_pi => Some(socket),
         SessionTarget::Default(_) => None,
         SessionTarget::Resolved(socket) => Some(socket),
         SessionTarget::Unresolved => return,

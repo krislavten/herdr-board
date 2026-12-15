@@ -1,6 +1,6 @@
 -- herdr-board SQLite schema (WAL mode; boardd is the only writer).
--- This file is the CURRENT (schema v15) shape: a fresh DB is created directly
--- from it and stamped `PRAGMA user_version = 15`. Existing databases are upgraded
+-- This file is the CURRENT (schema v16) shape: a fresh DB is created directly
+-- from it and stamped `PRAGMA user_version = 16`. Existing databases are upgraded
 -- by migrations in board-core/src/db/migrations.rs (kept in sync with this file).
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -173,6 +173,18 @@ CREATE TABLE runs (
   outcome            TEXT CHECK (outcome IN (NULL,'ok','fail','cancelled','lost')),
   result_summary     TEXT,
   log_path           TEXT
+);
+
+-- A managed Pi report is retained across daemon restart and process exit.
+-- It never changes the run's lifecycle or authorizes acting on the OS process.
+CREATE TABLE managed_pi_identity (
+  run_id         INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  herdr_socket   TEXT NOT NULL,
+  pane_id        TEXT NOT NULL,
+  terminal_id    TEXT NOT NULL,
+  pid            INTEGER NOT NULL CHECK (pid BETWEEN 1 AND 2147483647),
+  generation     TEXT NOT NULL,
+  mismatch       TEXT CHECK (mismatch IN ('gone', 'replaced'))
 );
 
 CREATE INDEX idx_cards_column   ON cards(column_id, position);
